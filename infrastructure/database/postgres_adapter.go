@@ -17,7 +17,7 @@ type PostgresAdapter struct {
 }
 
 func (a *PostgresAdapter) Connect(ctx context.Context, cfg entity.ConnectionConfig) error {
-	dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=disable",
+	dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=require",
 		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database)
 
 	db, err := sql.Open("postgres", dsn)
