@@ -17,22 +17,30 @@ type MySQLAdapter struct {
 }
 
 func (a *MySQLAdapter) Connect(ctx context.Context, cfg entity.ConnectionConfig) error {
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&multiStatements=true&tls=true",
-		cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database)
+	// Try with TLS first, fall back to without if server doesn't require it
+	for _, tls := range []string{"true", "false"} {
+		dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&multiStatements=true&tls=%s",
+			cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database, tls)
 
-	db, err := sql.Open("mysql", dsn)
-	if err != nil {
-		return fmt.Errorf("failed to open mysql connection: %w", err)
+		db, err := sql.Open("mysql", dsn)
+		if err != nil {
+			continue
+		}
+
+		if err := db.PingContext(ctx); err != nil {
+			db.Close()
+			if tls == "true" {
+				continue
+			}
+			return fmt.Errorf("failed to ping mysql: %w", err)
+		}
+
+		a.db = db
+		a.dbName = cfg.Database
+		return nil
 	}
 
-	if err := db.PingContext(ctx); err != nil {
-		db.Close()
-		return fmt.Errorf("failed to ping mysql: %w", err)
-	}
-
-	a.db = db
-	a.dbName = cfg.Database
-	return nil
+	return fmt.Errorf("failed to connect to mysql: all TLS modes exhausted")
 }
 
 func (a *MySQLAdapter) Close() error {

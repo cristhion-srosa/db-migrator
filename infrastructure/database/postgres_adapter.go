@@ -17,22 +17,30 @@ type PostgresAdapter struct {
 }
 
 func (a *PostgresAdapter) Connect(ctx context.Context, cfg entity.ConnectionConfig) error {
-	dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=require",
-		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database)
+	// Try with SSL first, fall back to without if server doesn't support it
+	for _, sslmode := range []string{"require", "disable"} {
+		dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+			cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database, sslmode)
 
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		return fmt.Errorf("failed to open postgres connection: %w", err)
+		db, err := sql.Open("postgres", dsn)
+		if err != nil {
+			continue
+		}
+
+		if err := db.PingContext(ctx); err != nil {
+			db.Close()
+			if sslmode == "require" {
+				continue
+			}
+			return fmt.Errorf("failed to ping postgres: %w", err)
+		}
+
+		a.db = db
+		a.dbName = cfg.Database
+		return nil
 	}
 
-	if err := db.PingContext(ctx); err != nil {
-		db.Close()
-		return fmt.Errorf("failed to ping postgres: %w", err)
-	}
-
-	a.db = db
-	a.dbName = cfg.Database
-	return nil
+	return fmt.Errorf("failed to connect to postgres: all SSL modes exhausted")
 }
 
 func (a *PostgresAdapter) Close() error {
