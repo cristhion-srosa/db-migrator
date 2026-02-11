@@ -51,131 +51,109 @@ func (a *MySQLAdapter) Close() error {
 }
 
 func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo, error) {
-	tables, err := a.getTables(ctx)
-	if err != nil {
-		return nil, err
-	}
+	tableMap := make(map[string]*entity.TableInfo)
+	var tableOrder []string
 
-	for i := range tables {
-		cols, err := a.getColumns(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].Columns = cols
-
-		pk, err := a.getPrimaryKey(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].PrimaryKey = pk
-
-		for j := range tables[i].Columns {
-			for _, pkCol := range pk {
-				if tables[i].Columns[j].Name == pkCol {
-					tables[i].Columns[j].IsPrimaryKey = true
-				}
-			}
-		}
-
-		fks, err := a.getForeignKeys(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].ForeignKeys = fks
-	}
-
-	return &entity.SchemaInfo{Tables: tables}, nil
-}
-
-func (a *MySQLAdapter) getTables(ctx context.Context) ([]entity.TableInfo, error) {
-	rows, err := a.db.QueryContext(ctx,
+	// 1. Get all tables with approximate row counts (single query)
+	tableRows, err := a.db.QueryContext(ctx,
 		`SELECT TABLE_NAME, COALESCE(TABLE_ROWS, 0) FROM information_schema.TABLES
 		 WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
 		a.dbName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query tables: %w", err)
 	}
-	defer rows.Close()
+	defer tableRows.Close()
 
-	var tables []entity.TableInfo
-	for rows.Next() {
+	for tableRows.Next() {
 		var name string
-		var approxRows int64
-		if err := rows.Scan(&name, &approxRows); err != nil {
+		var rowCount int64
+		if err := tableRows.Scan(&name, &rowCount); err != nil {
 			return nil, err
 		}
-		tables = append(tables, entity.TableInfo{Name: name, RowCount: approxRows})
+		tableMap[name] = &entity.TableInfo{Name: name, RowCount: rowCount}
+		tableOrder = append(tableOrder, name)
 	}
-	return tables, rows.Err()
-}
+	if err := tableRows.Err(); err != nil {
+		return nil, err
+	}
 
-func (a *MySQLAdapter) getColumns(ctx context.Context, table string) ([]entity.ColumnInfo, error) {
-	rows, err := a.db.QueryContext(ctx,
-		`SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, ORDINAL_POSITION
+	// 2. Get all columns for all tables (single query)
+	colRows, err := a.db.QueryContext(ctx,
+		`SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, ORDINAL_POSITION
 		 FROM information_schema.COLUMNS
-		 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
-		 ORDER BY ORDINAL_POSITION`,
-		a.dbName, table)
+		 WHERE TABLE_SCHEMA = ?
+		 ORDER BY TABLE_NAME, ORDINAL_POSITION`,
+		a.dbName)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query columns for %s: %w", table, err)
+		return nil, fmt.Errorf("failed to query columns: %w", err)
 	}
-	defer rows.Close()
+	defer colRows.Close()
 
-	var cols []entity.ColumnInfo
-	for rows.Next() {
+	for colRows.Next() {
+		var tableName string
 		var c entity.ColumnInfo
 		var nullable string
-		if err := rows.Scan(&c.Name, &c.DataType, &nullable, &c.DefaultValue, &c.OrdinalPos); err != nil {
+		if err := colRows.Scan(&tableName, &c.Name, &c.DataType, &nullable, &c.DefaultValue, &c.OrdinalPos); err != nil {
 			return nil, err
 		}
 		c.IsNullable = nullable == "YES"
-		cols = append(cols, c)
-	}
-	return cols, rows.Err()
-}
-
-func (a *MySQLAdapter) getPrimaryKey(ctx context.Context, table string) ([]string, error) {
-	rows, err := a.db.QueryContext(ctx,
-		`SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
-		 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND CONSTRAINT_NAME = 'PRIMARY'
-		 ORDER BY ORDINAL_POSITION`,
-		a.dbName, table)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query primary key for %s: %w", table, err)
-	}
-	defer rows.Close()
-
-	var pk []string
-	for rows.Next() {
-		var col string
-		if err := rows.Scan(&col); err != nil {
-			return nil, err
+		if t, ok := tableMap[tableName]; ok {
+			t.Columns = append(t.Columns, c)
 		}
-		pk = append(pk, col)
 	}
-	return pk, rows.Err()
-}
+	if err := colRows.Err(); err != nil {
+		return nil, err
+	}
 
-func (a *MySQLAdapter) getForeignKeys(ctx context.Context, table string) ([]entity.FKInfo, error) {
-	rows, err := a.db.QueryContext(ctx,
-		`SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+	// 3. Get all PKs and FKs for all tables (single query)
+	keyRows, err := a.db.QueryContext(ctx,
+		`SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME, ORDINAL_POSITION
 		 FROM information_schema.KEY_COLUMN_USAGE
-		 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL`,
-		a.dbName, table)
+		 WHERE TABLE_SCHEMA = ?
+		 ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION`,
+		a.dbName)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query foreign keys for %s: %w", table, err)
+		return nil, fmt.Errorf("failed to query keys: %w", err)
 	}
-	defer rows.Close()
+	defer keyRows.Close()
 
-	var fks []entity.FKInfo
-	for rows.Next() {
-		var fk entity.FKInfo
-		if err := rows.Scan(&fk.ConstraintName, &fk.ColumnName, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+	for keyRows.Next() {
+		var tableName, constraintName, colName string
+		var refTable, refCol *string
+		var ordinal int
+		if err := keyRows.Scan(&tableName, &constraintName, &colName, &refTable, &refCol, &ordinal); err != nil {
 			return nil, err
 		}
-		fks = append(fks, fk)
+		t, ok := tableMap[tableName]
+		if !ok {
+			continue
+		}
+		if constraintName == "PRIMARY" {
+			t.PrimaryKey = append(t.PrimaryKey, colName)
+			for j := range t.Columns {
+				if t.Columns[j].Name == colName {
+					t.Columns[j].IsPrimaryKey = true
+				}
+			}
+		} else if refTable != nil && refCol != nil {
+			t.ForeignKeys = append(t.ForeignKeys, entity.FKInfo{
+				ConstraintName:   constraintName,
+				ColumnName:       colName,
+				ReferencedTable:  *refTable,
+				ReferencedColumn: *refCol,
+			})
+		}
 	}
-	return fks, rows.Err()
+	if err := keyRows.Err(); err != nil {
+		return nil, err
+	}
+
+	tables := make([]entity.TableInfo, 0, len(tableOrder))
+	for _, name := range tableOrder {
+		tables = append(tables, *tableMap[name])
+	}
+
+	return &entity.SchemaInfo{Tables: tables}, nil
 }
 
 func (a *MySQLAdapter) FetchRows(ctx context.Context, table string, columns []string, orderByPK []string, offset, limit int) ([]map[string]interface{}, error) {

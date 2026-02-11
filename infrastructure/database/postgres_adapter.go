@@ -51,44 +51,11 @@ func (a *PostgresAdapter) Close() error {
 }
 
 func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo, error) {
-	tables, err := a.getTables(ctx)
-	if err != nil {
-		return nil, err
-	}
+	tableMap := make(map[string]*entity.TableInfo)
+	var tableOrder []string
 
-	for i := range tables {
-		cols, err := a.getColumns(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].Columns = cols
-
-		pk, err := a.getPrimaryKey(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].PrimaryKey = pk
-
-		for j := range tables[i].Columns {
-			for _, pkCol := range pk {
-				if tables[i].Columns[j].Name == pkCol {
-					tables[i].Columns[j].IsPrimaryKey = true
-				}
-			}
-		}
-
-		fks, err := a.getForeignKeys(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].ForeignKeys = fks
-	}
-
-	return &entity.SchemaInfo{Tables: tables}, nil
-}
-
-func (a *PostgresAdapter) getTables(ctx context.Context) ([]entity.TableInfo, error) {
-	rows, err := a.db.QueryContext(ctx,
+	// 1. Get all tables with approximate row counts (single query)
+	tableRows, err := a.db.QueryContext(ctx,
 		`SELECT c.relname, GREATEST(c.reltuples::bigint, 0)
 		 FROM pg_class c
 		 JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -97,70 +64,84 @@ func (a *PostgresAdapter) getTables(ctx context.Context) ([]entity.TableInfo, er
 	if err != nil {
 		return nil, fmt.Errorf("failed to query tables: %w", err)
 	}
-	defer rows.Close()
+	defer tableRows.Close()
 
-	var tables []entity.TableInfo
-	for rows.Next() {
+	for tableRows.Next() {
 		var name string
-		var approxRows int64
-		if err := rows.Scan(&name, &approxRows); err != nil {
+		var rowCount int64
+		if err := tableRows.Scan(&name, &rowCount); err != nil {
 			return nil, err
 		}
-		tables = append(tables, entity.TableInfo{Name: name, RowCount: approxRows})
+		tableMap[name] = &entity.TableInfo{Name: name, RowCount: rowCount}
+		tableOrder = append(tableOrder, name)
 	}
-	return tables, rows.Err()
-}
+	if err := tableRows.Err(); err != nil {
+		return nil, err
+	}
 
-func (a *PostgresAdapter) getColumns(ctx context.Context, table string) ([]entity.ColumnInfo, error) {
-	rows, err := a.db.QueryContext(ctx,
-		`SELECT column_name, data_type, is_nullable, column_default, ordinal_position
+	// 2. Get all columns for all tables (single query)
+	colRows, err := a.db.QueryContext(ctx,
+		`SELECT table_name, column_name, data_type, is_nullable, column_default, ordinal_position
 		 FROM information_schema.columns
-		 WHERE table_schema = 'public' AND table_name = $1
-		 ORDER BY ordinal_position`, table)
+		 WHERE table_schema = 'public'
+		 ORDER BY table_name, ordinal_position`)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query columns for %s: %w", table, err)
+		return nil, fmt.Errorf("failed to query columns: %w", err)
 	}
-	defer rows.Close()
+	defer colRows.Close()
 
-	var cols []entity.ColumnInfo
-	for rows.Next() {
+	for colRows.Next() {
+		var tableName string
 		var c entity.ColumnInfo
 		var nullable string
-		if err := rows.Scan(&c.Name, &c.DataType, &nullable, &c.DefaultValue, &c.OrdinalPos); err != nil {
+		if err := colRows.Scan(&tableName, &c.Name, &c.DataType, &nullable, &c.DefaultValue, &c.OrdinalPos); err != nil {
 			return nil, err
 		}
 		c.IsNullable = nullable == "YES"
-		cols = append(cols, c)
+		if t, ok := tableMap[tableName]; ok {
+			t.Columns = append(t.Columns, c)
+		}
 	}
-	return cols, rows.Err()
-}
+	if err := colRows.Err(); err != nil {
+		return nil, err
+	}
 
-func (a *PostgresAdapter) getPrimaryKey(ctx context.Context, table string) ([]string, error) {
-	rows, err := a.db.QueryContext(ctx,
-		`SELECT a.attname
+	// 3. Get all primary keys for all tables (single query)
+	pkRows, err := a.db.QueryContext(ctx,
+		`SELECT t.relname, a.attname
 		 FROM pg_index i
+		 JOIN pg_class t ON t.oid = i.indrelid
+		 JOIN pg_namespace n ON n.oid = t.relnamespace
 		 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
-		 WHERE i.indrelid = $1::regclass AND i.indisprimary
-		 ORDER BY array_position(i.indkey, a.attnum)`, table)
+		 WHERE n.nspname = 'public' AND i.indisprimary
+		 ORDER BY t.relname, array_position(i.indkey, a.attnum)`)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query primary key for %s: %w", table, err)
+		return nil, fmt.Errorf("failed to query primary keys: %w", err)
 	}
-	defer rows.Close()
+	defer pkRows.Close()
 
-	var pk []string
-	for rows.Next() {
-		var col string
-		if err := rows.Scan(&col); err != nil {
+	for pkRows.Next() {
+		var tableName, colName string
+		if err := pkRows.Scan(&tableName, &colName); err != nil {
 			return nil, err
 		}
-		pk = append(pk, col)
+		if t, ok := tableMap[tableName]; ok {
+			t.PrimaryKey = append(t.PrimaryKey, colName)
+			for j := range t.Columns {
+				if t.Columns[j].Name == colName {
+					t.Columns[j].IsPrimaryKey = true
+				}
+			}
+		}
 	}
-	return pk, rows.Err()
-}
+	if err := pkRows.Err(); err != nil {
+		return nil, err
+	}
 
-func (a *PostgresAdapter) getForeignKeys(ctx context.Context, table string) ([]entity.FKInfo, error) {
-	rows, err := a.db.QueryContext(ctx,
+	// 4. Get all foreign keys for all tables (single query)
+	fkRows, err := a.db.QueryContext(ctx,
 		`SELECT
+			tc.table_name,
 			tc.constraint_name,
 			kcu.column_name,
 			ccu.table_name AS referenced_table,
@@ -170,23 +151,33 @@ func (a *PostgresAdapter) getForeignKeys(ctx context.Context, table string) ([]e
 			ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
 		 JOIN information_schema.constraint_column_usage ccu
 			ON tc.constraint_name = ccu.constraint_name AND tc.table_schema = ccu.table_schema
-		 WHERE tc.constraint_type = 'FOREIGN KEY'
-			AND tc.table_schema = 'public'
-			AND tc.table_name = $1`, table)
+		 WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
+		 ORDER BY tc.table_name`)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query foreign keys for %s: %w", table, err)
+		return nil, fmt.Errorf("failed to query foreign keys: %w", err)
 	}
-	defer rows.Close()
+	defer fkRows.Close()
 
-	var fks []entity.FKInfo
-	for rows.Next() {
+	for fkRows.Next() {
+		var tableName string
 		var fk entity.FKInfo
-		if err := rows.Scan(&fk.ConstraintName, &fk.ColumnName, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+		if err := fkRows.Scan(&tableName, &fk.ConstraintName, &fk.ColumnName, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
 			return nil, err
 		}
-		fks = append(fks, fk)
+		if t, ok := tableMap[tableName]; ok {
+			t.ForeignKeys = append(t.ForeignKeys, fk)
+		}
 	}
-	return fks, rows.Err()
+	if err := fkRows.Err(); err != nil {
+		return nil, err
+	}
+
+	tables := make([]entity.TableInfo, 0, len(tableOrder))
+	for _, name := range tableOrder {
+		tables = append(tables, *tableMap[name])
+	}
+
+	return &entity.SchemaInfo{Tables: tables}, nil
 }
 
 func (a *PostgresAdapter) FetchRows(ctx context.Context, table string, columns []string, orderByPK []string, offset, limit int) ([]map[string]interface{}, error) {
