@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import ConnectionForm from '../components/ConnectionForm.vue'
+import { useConnection, type ConnectionConfig } from '../composables/useConnection'
+import { useSchema } from '../composables/useSchema'
+import { ConnectOrigin, ConnectTarget, GetOriginSchema, GetTargetSchema } from '../../wailsjs/go/main/MigratorService'
+
+const {
+  originConnected, targetConnected,
+  originError, targetError,
+  originLoading, targetLoading,
+} = useConnection()
+
+const { originSchema, targetSchema } = useSchema()
+
+const emit = defineEmits<{
+  next: []
+}>()
+
+async function connectOrigin(cfg: ConnectionConfig) {
+  originLoading.value = true
+  originError.value = ''
+  try {
+    await ConnectOrigin(cfg)
+    originConnected.value = true
+    const schema = await GetOriginSchema()
+    originSchema.value = schema
+  } catch (e: any) {
+    originError.value = e.toString()
+    originConnected.value = false
+  } finally {
+    originLoading.value = false
+  }
+}
+
+async function connectTarget(cfg: ConnectionConfig) {
+  targetLoading.value = true
+  targetError.value = ''
+  try {
+    await ConnectTarget(cfg)
+    targetConnected.value = true
+    const schema = await GetTargetSchema()
+    targetSchema.value = schema
+  } catch (e: any) {
+    targetError.value = e.toString()
+    targetConnected.value = false
+  } finally {
+    targetLoading.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="connection-page">
+    <h2>Database Connections</h2>
+    <p class="subtitle">Connect to your origin and target databases</p>
+
+    <div class="connections">
+      <ConnectionForm
+        label="Origin Database"
+        :connected="originConnected"
+        :error="originError"
+        :loading="originLoading"
+        @connect="connectOrigin"
+      />
+      <ConnectionForm
+        label="Target Database"
+        :connected="targetConnected"
+        :error="targetError"
+        :loading="targetLoading"
+        @connect="connectTarget"
+      />
+    </div>
+
+    <div class="schema-info" v-if="originConnected && originSchema">
+      <span>Origin: {{ originSchema.tables?.length || 0 }} tables found</span>
+    </div>
+    <div class="schema-info" v-if="targetConnected && targetSchema">
+      <span>Target: {{ targetSchema.tables?.length || 0 }} tables found</span>
+    </div>
+
+    <button
+      v-if="originConnected && targetConnected"
+      @click="emit('next')"
+      class="btn-next"
+    >
+      Next: Map Tables →
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.connection-page {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+h2 {
+  color: #cdd6f4;
+  margin: 0;
+}
+
+.subtitle {
+  color: #a6adc8;
+  margin: 4px 0 24px 0;
+}
+
+.connections {
+  display: flex;
+  gap: 24px;
+}
+
+.schema-info {
+  color: #a6e3a1;
+  font-size: 14px;
+  margin-top: 12px;
+}
+
+.btn-next {
+  margin-top: 24px;
+  padding: 12px 32px;
+  background: #89b4fa;
+  color: #1e1e2e;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  float: right;
+}
+
+.btn-next:hover {
+  background: #74c7ec;
+}
+</style>

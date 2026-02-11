@@ -1,0 +1,173 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import type { ConnectionConfig } from '../composables/useConnection'
+
+const props = defineProps<{
+  label: string
+  connected: boolean
+  error: string
+  loading: boolean
+}>()
+
+const emit = defineEmits<{
+  connect: [config: ConnectionConfig]
+}>()
+
+const config = ref<ConnectionConfig>({
+  host: 'localhost',
+  port: 3306,
+  user: '',
+  password: '',
+  database: '',
+  driver: 'mysql',
+})
+
+function onDriverChange() {
+  if (config.value.driver === 'mysql') {
+    config.value.port = 3306
+  } else {
+    config.value.port = 5432
+  }
+}
+
+function onSubmit() {
+  emit('connect', { ...config.value })
+}
+</script>
+
+<template>
+  <div class="connection-form">
+    <h3>{{ label }}</h3>
+
+    <div class="status-badge" :class="connected ? 'connected' : ''">
+      {{ connected ? 'Connected' : 'Not connected' }}
+    </div>
+
+    <div class="form-group">
+      <label>Driver</label>
+      <select v-model="config.driver" @change="onDriverChange">
+        <option value="mysql">MySQL</option>
+        <option value="postgres">PostgreSQL</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label>Host</label>
+      <input v-model="config.host" type="text" placeholder="localhost" />
+    </div>
+
+    <div class="form-group">
+      <label>Port</label>
+      <input v-model.number="config.port" type="number" />
+    </div>
+
+    <div class="form-group">
+      <label>User</label>
+      <input v-model="config.user" type="text" placeholder="root" />
+    </div>
+
+    <div class="form-group">
+      <label>Password</label>
+      <input v-model="config.password" type="password" />
+    </div>
+
+    <div class="form-group">
+      <label>Database</label>
+      <input v-model="config.database" type="text" placeholder="mydb" />
+    </div>
+
+    <div v-if="error" class="error-message">{{ error }}</div>
+
+    <button @click="onSubmit" :disabled="loading || connected" class="btn-connect">
+      {{ loading ? 'Connecting...' : connected ? 'Connected' : 'Connect' }}
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.connection-form {
+  background: #1e1e2e;
+  border-radius: 8px;
+  padding: 20px;
+  min-width: 300px;
+}
+
+h3 {
+  margin: 0 0 12px 0;
+  color: #cdd6f4;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  margin-bottom: 16px;
+  background: #45475a;
+  color: #bac2de;
+}
+
+.status-badge.connected {
+  background: #a6e3a1;
+  color: #1e1e2e;
+}
+
+.form-group {
+  margin-bottom: 12px;
+}
+
+.form-group label {
+  display: block;
+  font-size: 13px;
+  color: #a6adc8;
+  margin-bottom: 4px;
+}
+
+.form-group input,
+.form-group select {
+  width: 100%;
+  padding: 8px 12px;
+  background: #313244;
+  border: 1px solid #45475a;
+  border-radius: 6px;
+  color: #cdd6f4;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.form-group input:focus,
+.form-group select:focus {
+  outline: none;
+  border-color: #89b4fa;
+}
+
+.error-message {
+  color: #f38ba8;
+  font-size: 13px;
+  margin-bottom: 12px;
+  padding: 8px;
+  background: rgba(243, 139, 168, 0.1);
+  border-radius: 4px;
+}
+
+.btn-connect {
+  width: 100%;
+  padding: 10px;
+  background: #89b4fa;
+  color: #1e1e2e;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-connect:hover:not(:disabled) {
+  background: #74c7ec;
+}
+
+.btn-connect:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+</style>
