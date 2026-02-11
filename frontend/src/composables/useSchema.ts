@@ -1,32 +1,10 @@
 import { ref } from 'vue'
+import { entity } from '../../wailsjs/go/models'
 
-export interface ColumnInfo {
-  name: string
-  dataType: string
-  isNullable: boolean
-  isPrimaryKey: boolean
-  defaultValue: string | null
-  ordinalPosition: number
-}
-
-export interface FKInfo {
-  constraintName: string
-  columnName: string
-  referencedTable: string
-  referencedColumn: string
-}
-
-export interface TableInfo {
-  name: string
-  columns: ColumnInfo[]
-  primaryKey: string[]
-  foreignKeys: FKInfo[]
-  rowCount: number
-}
-
-export interface SchemaInfo {
-  tables: TableInfo[]
-}
+export type ColumnInfo = entity.ColumnInfo
+export type FKInfo = entity.FKInfo
+export type TableInfo = entity.TableInfo
+export type SchemaInfo = entity.SchemaInfo
 
 const originSchema = ref<SchemaInfo | null>(null)
 const targetSchema = ref<SchemaInfo | null>(null)

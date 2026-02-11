@@ -1,26 +1,9 @@
 import { ref } from 'vue'
+import { entity } from '../../wailsjs/go/models'
 
-export interface TransformRule {
-  matchType: string
-  originValue: string
-  targetValue: string
-}
-
-export interface ColumnMapping {
-  originColumn: string
-  targetColumn: string
-  originType: string
-  targetType: string
-  hasMismatch: boolean
-  transformRules: TransformRule[]
-}
-
-export interface TableMapping {
-  id: string
-  originTable: string
-  targetTable: string
-  columnMappings: ColumnMapping[]
-}
+export type TransformRule = entity.TransformRule
+export type ColumnMapping = entity.ColumnMapping
+export type TableMapping = entity.TableMapping
 
 const tableMappings = ref<TableMapping[]>([])
 
@@ -36,7 +19,7 @@ export function useMapping() {
   function updateTableMapping(id: string, mapping: Partial<TableMapping>) {
     const idx = tableMappings.value.findIndex(m => m.id === id)
     if (idx !== -1) {
-      tableMappings.value[idx] = { ...tableMappings.value[idx], ...mapping }
+      tableMappings.value[idx] = { ...tableMappings.value[idx], ...mapping } as TableMapping
     }
   }
 

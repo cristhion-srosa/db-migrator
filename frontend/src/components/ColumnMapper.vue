@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import type { ColumnInfo } from '../composables/useSchema'
-import type { ColumnMapping } from '../composables/useMapping'
+import { entity } from '../../wailsjs/go/models'
 
 const props = defineProps<{
-  originColumns: ColumnInfo[]
-  targetColumns: ColumnInfo[]
-  columnMappings: ColumnMapping[]
+  originColumns: entity.ColumnInfo[]
+  targetColumns: entity.ColumnInfo[]
+  columnMappings: entity.ColumnMapping[]
   originTable: string
   targetTable: string
 }>()
 
 const emit = defineEmits<{
-  update: [mappings: ColumnMapping[]]
+  update: [mappings: entity.ColumnMapping[]]
   autoMap: []
 }>()
 
@@ -42,14 +41,14 @@ function addColumnMapping() {
   const tc = props.targetColumns.find(c => c.name === selectedTargetCol.value)
   if (!oc || !tc) return
 
-  const newMapping: ColumnMapping = {
+  const newMapping = new entity.ColumnMapping({
     originColumn: oc.name,
     targetColumn: tc.name,
     originType: oc.dataType,
     targetType: tc.dataType,
     hasMismatch: false,
     transformRules: [],
-  }
+  })
 
   emit('update', [...props.columnMappings, newMapping])
   selectedOriginCol.value = ''
@@ -99,8 +98,8 @@ function removeColumnMapping(originCol: string) {
           <span class="col-type">{{ cm.targetType }}</span>
         </div>
         <span v-if="cm.hasMismatch" class="mismatch-badge">Mismatch</span>
-        <span v-if="cm.hasMismatch && cm.transformRules.length > 0" class="rules-badge">
-          {{ cm.transformRules.length }} rules
+        <span v-if="cm.hasMismatch && (cm.transformRules?.length ?? 0) > 0" class="rules-badge">
+          {{ cm.transformRules?.length ?? 0 }} rules
         </span>
         <button @click="removeColumnMapping(cm.originColumn)" class="btn-remove">×</button>
       </div>

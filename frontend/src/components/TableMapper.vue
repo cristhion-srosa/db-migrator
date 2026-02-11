@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import type { TableInfo } from '../composables/useSchema'
-import type { TableMapping } from '../composables/useMapping'
+import { entity } from '../../wailsjs/go/models'
 
 const props = defineProps<{
-  originTables: TableInfo[]
-  targetTables: TableInfo[]
-  mappings: TableMapping[]
+  originTables: entity.TableInfo[]
+  targetTables: entity.TableInfo[]
+  mappings: entity.TableMapping[]
 }>()
 
 const emit = defineEmits<{

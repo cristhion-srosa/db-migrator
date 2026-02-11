@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import TableMapper from '../components/TableMapper.vue'
 import { useSchema } from '../composables/useSchema'
-import { useMapping, type TableMapping } from '../composables/useMapping'
+import { useMapping } from '../composables/useMapping'
 import { AutoMapColumns } from '../../wailsjs/go/main/MigratorService'
+import { entity } from '../../wailsjs/go/models'
 
 const { originSchema, targetSchema } = useSchema()
 const { tableMappings, addTableMapping, removeTableMapping, updateTableMapping } = useMapping()
@@ -20,19 +21,19 @@ async function onAddMapping(data: { originTable: string; targetTable: string }) 
 
   try {
     const autoMapped = await AutoMapColumns(data.originTable, data.targetTable)
-    addTableMapping({
+    addTableMapping(new entity.TableMapping({
       id,
       originTable: data.originTable,
       targetTable: data.targetTable,
       columnMappings: autoMapped || [],
-    })
+    }))
   } catch {
-    addTableMapping({
+    addTableMapping(new entity.TableMapping({
       id,
       originTable: data.originTable,
       targetTable: data.targetTable,
       columnMappings: [],
-    })
+    }))
   }
 }
 </script>

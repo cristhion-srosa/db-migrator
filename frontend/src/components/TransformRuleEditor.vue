@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { TransformRule, ColumnMapping } from '../composables/useMapping'
+import { entity } from '../../wailsjs/go/models'
 
 const props = defineProps<{
-  columnMapping: ColumnMapping
+  columnMapping: entity.ColumnMapping
 }>()
 
 const emit = defineEmits<{
-  update: [rules: TransformRule[]]
+  update: [rules: entity.TransformRule[]]
 }>()
 
 const rules = computed(() => props.columnMapping.transformRules || [])
@@ -22,7 +22,7 @@ function removeRule(index: number) {
   emit('update', newRules)
 }
 
-function updateRule(index: number, field: keyof TransformRule, value: string) {
+function updateRule(index: number, field: 'matchType' | 'originValue' | 'targetValue', value: string) {
   const newRules = rules.value.map((r, i) => {
     if (i === index) {
       return { ...r, [field]: value }

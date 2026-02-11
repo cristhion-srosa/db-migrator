@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import TransformRuleEditor from '../components/TransformRuleEditor.vue'
-import { useMapping, type TransformRule } from '../composables/useMapping'
+import { useMapping } from '../composables/useMapping'
+import { entity } from '../../wailsjs/go/models'
 
 const { tableMappings, updateTableMapping } = useMapping()
 
@@ -30,15 +31,15 @@ const mismatchedMappings = computed(() => {
   return result
 })
 
-function updateRules(mappingId: string, colIndex: number, rules: TransformRule[]) {
+function updateRules(mappingId: string, colIndex: number, rules: entity.TransformRule[]) {
   const mapping = tableMappings.value.find(m => m.id === mappingId)
   if (!mapping) return
 
   const newColMappings = [...mapping.columnMappings]
-  newColMappings[colIndex] = {
+  newColMappings[colIndex] = new entity.ColumnMapping({
     ...newColMappings[colIndex],
     transformRules: rules,
-  }
+  })
   updateTableMapping(mappingId, { columnMappings: newColMappings })
 }
 

@@ -1,19 +1,8 @@
 import { ref } from 'vue'
+import { entity } from '../../wailsjs/go/models'
 
-export interface MigrationStep {
-  order: number
-  tableMapping: {
-    id: string
-    originTable: string
-    targetTable: string
-  }
-  originRowCount: number
-  isLargest: boolean
-}
-
-export interface MigrationPlan {
-  steps: MigrationStep[]
-}
+export type MigrationStep = entity.MigrationStep
+export type MigrationPlan = entity.MigrationPlan
 
 export interface MigrationProgress {
   currentTable: string

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import ConnectionForm from '../components/ConnectionForm.vue'
-import { useConnection, type ConnectionConfig } from '../composables/useConnection'
+import { useConnection } from '../composables/useConnection'
 import { useSchema } from '../composables/useSchema'
 import { ConnectOrigin, ConnectTarget, GetOriginSchema, GetTargetSchema } from '../../wailsjs/go/main/MigratorService'
+import { entity } from '../../wailsjs/go/models'
 
 const {
   originConnected, targetConnected,
@@ -16,7 +17,7 @@ const emit = defineEmits<{
   next: []
 }>()
 
-async function connectOrigin(cfg: ConnectionConfig) {
+async function connectOrigin(cfg: entity.ConnectionConfig) {
   originLoading.value = true
   originError.value = ''
   try {
@@ -32,7 +33,7 @@ async function connectOrigin(cfg: ConnectionConfig) {
   }
 }
 
-async function connectTarget(cfg: ConnectionConfig) {
+async function connectTarget(cfg: entity.ConnectionConfig) {
   targetLoading.value = true
   targetError.value = ''
   try {

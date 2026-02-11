@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import ColumnMapper from '../components/ColumnMapper.vue'
 import { useSchema } from '../composables/useSchema'
-import { useMapping, type ColumnMapping } from '../composables/useMapping'
+import { useMapping } from '../composables/useMapping'
 import { AutoMapColumns, DetectTypeMismatches } from '../../wailsjs/go/main/MigratorService'
+import { entity } from '../../wailsjs/go/models'
 
 const { originSchema, targetSchema } = useSchema()
 const { tableMappings, updateTableMapping } = useMapping()
@@ -20,7 +21,7 @@ function getTargetColumns(tableName: string) {
   return targetSchema.value?.tables?.find(t => t.name === tableName)?.columns || []
 }
 
-function updateColumns(mappingId: string, columnMappings: ColumnMapping[]) {
+function updateColumns(mappingId: string, columnMappings: entity.ColumnMapping[]) {
   updateTableMapping(mappingId, { columnMappings })
 }
 
@@ -28,20 +29,18 @@ async function autoMap(mappingId: string, originTable: string, targetTable: stri
   try {
     const mapped = await AutoMapColumns(originTable, targetTable)
     if (mapped) {
-      // Detect type mismatches
-      const withMismatchInfo = await DetectTypeMismatches({
+      const withMismatchInfo = await DetectTypeMismatches(new entity.TableMapping({
         id: mappingId,
         originTable,
         targetTable,
         columnMappings: mapped,
-      })
+      }))
 
-      // Merge mismatch info into auto-mapped columns
       const enriched = mapped.map(cm => {
         const mismatch = withMismatchInfo?.find(
-          (m: ColumnMapping) => m.originColumn === cm.originColumn
+          (m: entity.ColumnMapping) => m.originColumn === cm.originColumn
         )
-        return mismatch ? { ...cm, hasMismatch: true } : cm
+        return mismatch ? new entity.ColumnMapping({ ...cm, hasMismatch: true }) : cm
       })
 
       updateTableMapping(mappingId, { columnMappings: enriched })

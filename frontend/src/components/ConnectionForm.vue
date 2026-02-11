@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { ConnectionConfig } from '../composables/useConnection'
+import { entity } from '../../wailsjs/go/models'
 
 const props = defineProps<{
   label: string
@@ -10,17 +10,17 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  connect: [config: ConnectionConfig]
+  connect: [config: entity.ConnectionConfig]
 }>()
 
-const config = ref<ConnectionConfig>({
+const config = ref(new entity.ConnectionConfig({
   host: 'localhost',
   port: 3306,
   user: '',
   password: '',
   database: '',
   driver: 'mysql',
-})
+}))
 
 function onDriverChange() {
   if (config.value.driver === 'mysql') {
@@ -31,7 +31,7 @@ function onDriverChange() {
 }
 
 function onSubmit() {
-  emit('connect', { ...config.value })
+  emit('connect', new entity.ConnectionConfig(config.value))
 }
 </script>
 
