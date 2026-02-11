@@ -82,12 +82,6 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 			return nil, err
 		}
 		tables[i].ForeignKeys = fks
-
-		count, err := a.GetRowCount(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].RowCount = count
 	}
 
 	return &entity.SchemaInfo{Tables: tables}, nil
@@ -95,7 +89,8 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 
 func (a *MySQLAdapter) getTables(ctx context.Context) ([]entity.TableInfo, error) {
 	rows, err := a.db.QueryContext(ctx,
-		"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'",
+		`SELECT TABLE_NAME, TABLE_ROWS FROM information_schema.TABLES
+		 WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
 		a.dbName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query tables: %w", err)
@@ -105,10 +100,11 @@ func (a *MySQLAdapter) getTables(ctx context.Context) ([]entity.TableInfo, error
 	var tables []entity.TableInfo
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err != nil {
+		var approxRows int64
+		if err := rows.Scan(&name, &approxRows); err != nil {
 			return nil, err
 		}
-		tables = append(tables, entity.TableInfo{Name: name})
+		tables = append(tables, entity.TableInfo{Name: name, RowCount: approxRows})
 	}
 	return tables, rows.Err()
 }

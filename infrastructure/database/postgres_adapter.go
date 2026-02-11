@@ -82,12 +82,6 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 			return nil, err
 		}
 		tables[i].ForeignKeys = fks
-
-		count, err := a.GetRowCount(ctx, tables[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		tables[i].RowCount = count
 	}
 
 	return &entity.SchemaInfo{Tables: tables}, nil
@@ -95,8 +89,11 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 
 func (a *PostgresAdapter) getTables(ctx context.Context) ([]entity.TableInfo, error) {
 	rows, err := a.db.QueryContext(ctx,
-		`SELECT table_name FROM information_schema.tables
-		 WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`)
+		`SELECT c.relname, GREATEST(c.reltuples::bigint, 0)
+		 FROM pg_class c
+		 JOIN pg_namespace n ON n.oid = c.relnamespace
+		 WHERE n.nspname = 'public' AND c.relkind = 'r'
+		 ORDER BY c.relname`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query tables: %w", err)
 	}
@@ -105,10 +102,11 @@ func (a *PostgresAdapter) getTables(ctx context.Context) ([]entity.TableInfo, er
 	var tables []entity.TableInfo
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err != nil {
+		var approxRows int64
+		if err := rows.Scan(&name, &approxRows); err != nil {
 			return nil, err
 		}
-		tables = append(tables, entity.TableInfo{Name: name})
+		tables = append(tables, entity.TableInfo{Name: name, RowCount: approxRows})
 	}
 	return tables, rows.Err()
 }
