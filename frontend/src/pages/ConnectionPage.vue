@@ -23,11 +23,17 @@ async function connectOrigin(cfg: entity.ConnectionConfig) {
   try {
     await ConnectOrigin(cfg)
     originConnected.value = true
-    const schema = await GetOriginSchema()
-    originSchema.value = schema
   } catch (e: any) {
     originError.value = e.toString()
     originConnected.value = false
+    originLoading.value = false
+    return
+  }
+  try {
+    const schema = await GetOriginSchema()
+    originSchema.value = schema
+  } catch (e: any) {
+    originError.value = `Schema fetch failed: ${e.toString()}`
   } finally {
     originLoading.value = false
   }
@@ -39,11 +45,17 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
   try {
     await ConnectTarget(cfg)
     targetConnected.value = true
-    const schema = await GetTargetSchema()
-    targetSchema.value = schema
   } catch (e: any) {
     targetError.value = e.toString()
     targetConnected.value = false
+    targetLoading.value = false
+    return
+  }
+  try {
+    const schema = await GetTargetSchema()
+    targetSchema.value = schema
+  } catch (e: any) {
+    targetError.value = `Schema fetch failed: ${e.toString()}`
   } finally {
     targetLoading.value = false
   }

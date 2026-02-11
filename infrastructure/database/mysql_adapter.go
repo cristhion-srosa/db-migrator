@@ -89,7 +89,7 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 
 func (a *MySQLAdapter) getTables(ctx context.Context) ([]entity.TableInfo, error) {
 	rows, err := a.db.QueryContext(ctx,
-		`SELECT TABLE_NAME, TABLE_ROWS FROM information_schema.TABLES
+		`SELECT TABLE_NAME, COALESCE(TABLE_ROWS, 0) FROM information_schema.TABLES
 		 WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
 		a.dbName)
 	if err != nil {
