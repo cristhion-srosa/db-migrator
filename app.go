@@ -2,26 +2,149 @@ package main
 
 import (
 	"context"
-	"fmt"
+
+	"go-db-migrator/application"
+	"go-db-migrator/domain/entity"
+	"go-db-migrator/infrastructure/event"
 )
 
-// App struct
-type App struct {
-	ctx context.Context
+type MigratorService struct {
+	ctx            context.Context
+	connSvc        *application.ConnectionService
+	mappingSvc     *application.MappingService
+	migrationSvc   *application.MigrationService
 }
 
-// NewApp creates a new App application struct
-func NewApp() *App {
-	return &App{}
+func NewMigratorService() *MigratorService {
+	return &MigratorService{
+		connSvc:    application.NewConnectionService(),
+		mappingSvc: application.NewMappingService(),
+	}
 }
 
-// startup is called when the app starts. The context is saved
-// so we can call the runtime methods
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
+func (s *MigratorService) Startup(ctx context.Context) {
+	s.ctx = ctx
 }
 
-// Greet returns a greeting for the given name
-func (a *App) Greet(name string) string {
-	return fmt.Sprintf("Hello %s, It's show time!", name)
+func (s *MigratorService) Shutdown(ctx context.Context) {
+	s.connSvc.DisconnectAll()
 }
+
+// Connection methods
+
+func (s *MigratorService) ConnectOrigin(cfg entity.ConnectionConfig) error {
+	return s.connSvc.ConnectOrigin(s.ctx, cfg)
+}
+
+func (s *MigratorService) ConnectTarget(cfg entity.ConnectionConfig) error {
+	return s.connSvc.ConnectTarget(s.ctx, cfg)
+}
+
+func (s *MigratorService) DisconnectAll() {
+	s.connSvc.DisconnectAll()
+	s.migrationSvc = nil
+}
+
+// Schema methods
+
+func (s *MigratorService) GetOriginSchema() (*entity.SchemaInfo, error) {
+	return s.connSvc.GetOriginSchema(s.ctx)
+}
+
+func (s *MigratorService) GetTargetSchema() (*entity.SchemaInfo, error) {
+	return s.connSvc.GetTargetSchema(s.ctx)
+}
+
+// Mapping methods
+
+func (s *MigratorService) ValidateTableMappings(mappings []entity.TableMapping) ([]string, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.mappingSvc.ValidateTableMappings(mappings, originSchema, targetSchema), nil
+}
+
+func (s *MigratorService) DetectTypeMismatches(mapping entity.TableMapping) []entity.ColumnMapping {
+	return s.mappingSvc.DetectTypeMismatches(mapping)
+}
+
+func (s *MigratorService) AutoMapColumns(originTableName string, targetTableName string) ([]entity.ColumnMapping, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var originTable, targetTable entity.TableInfo
+	for _, t := range originSchema.Tables {
+		if t.Name == originTableName {
+			originTable = t
+			break
+		}
+	}
+	for _, t := range targetSchema.Tables {
+		if t.Name == targetTableName {
+			targetTable = t
+			break
+		}
+	}
+
+	return s.mappingSvc.AutoMapColumns(originTable, targetTable), nil
+}
+
+// Migration methods
+
+func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping) (*entity.MigrationPlan, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	s.migrationSvc = application.NewMigrationService(
+		s.connSvc.OriginDB(),
+		s.connSvc.TargetDB(),
+		event.NewWailsEmitter(s.ctx),
+	)
+
+	plan := s.migrationSvc.BuildPlan(mappings, originSchema)
+	return &plan, nil
+}
+
+func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan) error {
+	if s.migrationSvc == nil {
+		return errNoMigrationService()
+	}
+	originSchema := s.connSvc.CachedOriginSchema()
+	if originSchema == nil {
+		return errNoSchema()
+	}
+	return s.migrationSvc.Execute(s.ctx, plan, originSchema)
+}
+
+func (s *MigratorService) CancelMigration() {
+	if s.migrationSvc != nil {
+		s.migrationSvc.Cancel()
+	}
+}
+
+func errNoMigrationService() error {
+	return &serviceError{"migration plan must be built before execution"}
+}
+
+func errNoSchema() error {
+	return &serviceError{"origin schema not available"}
+}
+
+type serviceError struct {
+	msg string
+}
+
+func (e *serviceError) Error() string { return e.msg }
