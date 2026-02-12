@@ -100,6 +100,22 @@ func (s *MigratorService) AutoMapColumns(originTableName string, targetTableName
 	return s.mappingSvc.AutoMapColumns(originTable, targetTable), nil
 }
 
+func (s *MigratorService) SuggestTransformRules(originType, targetType string) []entity.TransformRule {
+	return s.mappingSvc.SuggestTransformRules(originType, targetType)
+}
+
+func (s *MigratorService) AutoMapTables() ([]entity.TableMapping, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.mappingSvc.AutoMapTables(originSchema, targetSchema), nil
+}
+
 // Migration methods
 
 func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping) (*entity.MigrationPlan, error) {

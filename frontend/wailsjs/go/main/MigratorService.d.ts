@@ -4,6 +4,8 @@ import {entity} from '../models';
 
 export function AutoMapColumns(arg1:string,arg2:string):Promise<Array<entity.ColumnMapping>>;
 
+export function AutoMapTables():Promise<Array<entity.TableMapping>>;
+
 export function BuildMigrationPlan(arg1:Array<entity.TableMapping>):Promise<entity.MigrationPlan>;
 
 export function CancelMigration():Promise<void>;
@@ -21,5 +23,7 @@ export function ExecuteMigration(arg1:entity.MigrationPlan):Promise<void>;
 export function GetOriginSchema():Promise<entity.SchemaInfo>;
 
 export function GetTargetSchema():Promise<entity.SchemaInfo>;
+
+export function SuggestTransformRules(arg1:string,arg2:string):Promise<Array<entity.TransformRule>>;
 
 export function ValidateTableMappings(arg1:Array<entity.TableMapping>):Promise<Array<string>>;

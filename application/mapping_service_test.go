@@ -177,6 +177,111 @@ func TestAutoMapColumns_WithMismatch(t *testing.T) {
 	assert.True(t, mappings[0].HasMismatch)
 }
 
+func TestAutoMapTables_MatchesByNormalizedName(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "empresa_user", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int"}, {Name: "name", DataType: "varchar(100)"}}},
+			{Name: "empresa_local", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int"}}},
+			{Name: "empresa_settings", Columns: []entity.ColumnInfo{{Name: "key", DataType: "varchar(50)"}}},
+		},
+	}
+	target := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "user", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int4"}, {Name: "name", DataType: "varchar(100)"}}},
+			{Name: "local", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int4"}}},
+			{Name: "orders", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int4"}}},
+		},
+	}
+
+	mappings := svc.AutoMapTables(origin, target)
+
+	require.Len(t, mappings, 2)
+	assert.Equal(t, "empresa_user", mappings[0].OriginTable)
+	assert.Equal(t, "user", mappings[0].TargetTable)
+	assert.True(t, len(mappings[0].ColumnMappings) > 0)
+
+	assert.Equal(t, "empresa_local", mappings[1].OriginTable)
+	assert.Equal(t, "local", mappings[1].TargetTable)
+}
+
+func TestAutoMapTables_TblPrefix(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "tbl_orders", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int"}}},
+		},
+	}
+	target := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "orders", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int4"}}},
+		},
+	}
+
+	mappings := svc.AutoMapTables(origin, target)
+	require.Len(t, mappings, 1)
+	assert.Equal(t, "tbl_orders", mappings[0].OriginTable)
+	assert.Equal(t, "orders", mappings[0].TargetTable)
+}
+
+func TestAutoMapTables_CaseInsensitive(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "Users", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int"}}},
+		},
+	}
+	target := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "users", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int4"}}},
+		},
+	}
+
+	mappings := svc.AutoMapTables(origin, target)
+	require.Len(t, mappings, 1)
+}
+
+func TestAutoMapTables_NoFalseMatches(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "alpha", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int"}}},
+		},
+	}
+	target := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "beta", Columns: []entity.ColumnInfo{{Name: "id", DataType: "int4"}}},
+		},
+	}
+
+	mappings := svc.AutoMapTables(origin, target)
+	assert.Empty(t, mappings)
+}
+
+func TestSuggestTransformRules_StringToBool(t *testing.T) {
+	svc := NewMappingService()
+
+	rules := svc.SuggestTransformRules("varchar(10)", "boolean")
+	require.True(t, len(rules) >= 3)
+	assert.Equal(t, "convert", rules[0].MatchType)
+	assert.Equal(t, "exact", rules[1].MatchType)
+	assert.Equal(t, "S", rules[1].OriginValue)
+}
+
+func TestSuggestTransformRules_ToInt(t *testing.T) {
+	svc := NewMappingService()
+
+	rules := svc.SuggestTransformRules("varchar(50)", "bigint")
+	require.Len(t, rules, 2)
+	assert.Equal(t, "convert", rules[0].MatchType)
+	assert.Equal(t, "default", rules[1].MatchType)
+	assert.Equal(t, "0", rules[1].TargetValue)
+}
+
 func TestDetectTypeMismatches(t *testing.T) {
 	svc := NewMappingService()
 

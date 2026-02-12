@@ -6,6 +6,10 @@ export function AutoMapColumns(arg1, arg2) {
   return window['go']['main']['MigratorService']['AutoMapColumns'](arg1, arg2);
 }
 
+export function AutoMapTables() {
+  return window['go']['main']['MigratorService']['AutoMapTables']();
+}
+
 export function BuildMigrationPlan(arg1) {
   return window['go']['main']['MigratorService']['BuildMigrationPlan'](arg1);
 }
@@ -40,6 +44,10 @@ export function GetOriginSchema() {
 
 export function GetTargetSchema() {
   return window['go']['main']['MigratorService']['GetTargetSchema']();
+}
+
+export function SuggestTransformRules(arg1, arg2) {
+  return window['go']['main']['MigratorService']['SuggestTransformRules'](arg1, arg2);
 }
 
 export function ValidateTableMappings(arg1) {

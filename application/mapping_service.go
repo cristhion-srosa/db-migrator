@@ -2,6 +2,7 @@ package application
 
 import (
 	"fmt"
+	"strings"
 
 	"go-db-migrator/domain/entity"
 	"go-db-migrator/domain/rule"
@@ -101,6 +102,87 @@ func (s *MappingService) AutoMapColumns(
 	}
 
 	return mappings
+}
+
+// SuggestTransformRules returns sensible default rules for common type
+// mismatches. Always starts with "convert" (auto-conversion) and adds
+// explicit fallback rules for known patterns.
+func (s *MappingService) SuggestTransformRules(originType, targetType string) []entity.TransformRule {
+	originCat := rule.NormalizeType(originType)
+	targetCat := rule.NormalizeType(targetType)
+
+	rules := []entity.TransformRule{
+		{MatchType: "convert"},
+	}
+
+	switch {
+	case originCat == "string" && targetCat == "bool":
+		rules = append(rules,
+			entity.TransformRule{MatchType: "exact", OriginValue: "S", TargetValue: "true"},
+			entity.TransformRule{MatchType: "exact", OriginValue: "N", TargetValue: "false"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "false"},
+		)
+	case targetCat == "int":
+		rules = append(rules,
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "0"},
+		)
+	case targetCat == "float":
+		rules = append(rules,
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "0"},
+		)
+	case targetCat == "bool":
+		rules = append(rules,
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "false"},
+		)
+	default:
+		rules = append(rules,
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: ""},
+		)
+	}
+
+	return rules
+}
+
+// AutoMapTables matches origin tables to target tables by stripping common
+// prefixes (empresa_, tbl_, tb_, t_) and comparing names case-insensitively.
+// Also auto-maps columns for each matched pair.
+func (s *MappingService) AutoMapTables(
+	origin *entity.SchemaInfo,
+	target *entity.SchemaInfo,
+) []entity.TableMapping {
+	// Index target tables by normalized name
+	targetByNorm := make(map[string]entity.TableInfo)
+	for _, t := range target.Tables {
+		targetByNorm[normalizeTableName(t.Name)] = t
+	}
+
+	var mappings []entity.TableMapping
+	for _, ot := range origin.Tables {
+		normOrigin := normalizeTableName(ot.Name)
+		if tt, ok := targetByNorm[normOrigin]; ok {
+			cols := s.AutoMapColumns(ot, tt)
+			mappings = append(mappings, entity.TableMapping{
+				ID:             fmt.Sprintf("%s->%s", ot.Name, tt.Name),
+				OriginTable:    ot.Name,
+				TargetTable:    tt.Name,
+				ColumnMappings: cols,
+			})
+		}
+	}
+
+	return mappings
+}
+
+var tablePrefixes = []string{"empresa_", "tbl_", "tb_", "t_"}
+
+func normalizeTableName(name string) string {
+	lower := strings.ToLower(name)
+	for _, prefix := range tablePrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return strings.TrimPrefix(lower, prefix)
+		}
+	}
+	return lower
 }
 
 func tableSet(schema *entity.SchemaInfo) map[string]bool {
