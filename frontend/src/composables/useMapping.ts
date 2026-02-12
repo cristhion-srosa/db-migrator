@@ -9,7 +9,7 @@ const tableMappings = ref<TableMapping[]>([])
 
 export function useMapping() {
   function addTableMapping(mapping: TableMapping) {
-    tableMappings.value.push(mapping)
+    tableMappings.value = [mapping, ...tableMappings.value]
   }
 
   function removeTableMapping(id: string) {

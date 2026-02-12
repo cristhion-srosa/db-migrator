@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { entity } from '../../wailsjs/go/models'
+import AutocompleteSelect from './AutocompleteSelect.vue'
+import type { SelectOption } from './AutocompleteSelect.vue'
 
 const props = defineProps<{
   originTables: entity.TableInfo[]
@@ -20,20 +22,31 @@ const mappedOriginTables = computed(() =>
   new Set(props.mappings.map(m => m.originTable))
 )
 
-const unmappedOriginTables = computed(() =>
-  props.originTables.filter(t => !mappedOriginTables.value.has(t.name))
+const originOptions = computed<SelectOption[]>(() =>
+  props.originTables
+    .filter(t => !mappedOriginTables.value.has(t.name))
+    .map(t => ({
+      value: t.name,
+      label: t.name,
+      detail: `${t.rowCount} rows`,
+    }))
 )
 
-function addMapping() {
-  if (selectedOrigin.value && selectedTarget.value) {
-    emit('add', {
-      originTable: selectedOrigin.value,
-      targetTable: selectedTarget.value,
-    })
+const targetOptions = computed<SelectOption[]>(() =>
+  props.targetTables.map(t => ({
+    value: t.name,
+    label: t.name,
+  }))
+)
+
+// Auto-add when both selections are made
+watch([selectedOrigin, selectedTarget], ([origin, target]) => {
+  if (origin && target) {
+    emit('add', { originTable: origin, targetTable: target })
     selectedOrigin.value = ''
     selectedTarget.value = ''
   }
-}
+}, { flush: 'post' })
 </script>
 
 <template>
@@ -41,29 +54,23 @@ function addMapping() {
     <div class="add-mapping">
       <div class="select-group">
         <label>Origin Table</label>
-        <select v-model="selectedOrigin">
-          <option value="">Select origin table...</option>
-          <option v-for="t in unmappedOriginTables" :key="t.name" :value="t.name">
-            {{ t.name }} ({{ t.rowCount }} rows)
-          </option>
-        </select>
+        <AutocompleteSelect
+          v-model="selectedOrigin"
+          :options="originOptions"
+          placeholder="Type to search origin tables..."
+        />
       </div>
 
       <span class="arrow">→</span>
 
       <div class="select-group">
         <label>Target Table</label>
-        <select v-model="selectedTarget">
-          <option value="">Select target table...</option>
-          <option v-for="t in targetTables" :key="t.name" :value="t.name">
-            {{ t.name }}
-          </option>
-        </select>
+        <AutocompleteSelect
+          v-model="selectedTarget"
+          :options="targetOptions"
+          placeholder="Type to search target tables..."
+        />
       </div>
-
-      <button @click="addMapping" :disabled="!selectedOrigin || !selectedTarget" class="btn-add">
-        Add
-      </button>
     </div>
 
     <div v-if="mappings.length > 0" class="mapping-list">
@@ -110,35 +117,10 @@ function addMapping() {
   margin-bottom: 4px;
 }
 
-.select-group select {
-  width: 100%;
-  padding: 8px 12px;
-  background: #313244;
-  border: 1px solid #45475a;
-  border-radius: 6px;
-  color: #cdd6f4;
-  font-size: 14px;
-}
-
 .arrow {
   color: #89b4fa;
   font-size: 20px;
   padding-bottom: 4px;
-}
-
-.btn-add {
-  padding: 8px 20px;
-  background: #a6e3a1;
-  color: #1e1e2e;
-  border: none;
-  border-radius: 6px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn-add:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .mapping-list h4 {

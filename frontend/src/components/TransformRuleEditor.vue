@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { entity } from '../../wailsjs/go/models'
+import { SuggestTransformRules } from '../../wailsjs/go/main/MigratorService'
 
 const props = defineProps<{
   columnMapping: entity.ColumnMapping
@@ -32,12 +33,25 @@ function updateRule(index: number, field: 'matchType' | 'originValue' | 'targetV
   emit('update', newRules)
 }
 
+async function suggestRules() {
+  try {
+    const suggested = await SuggestTransformRules(
+      props.columnMapping.originType,
+      props.columnMapping.targetType
+    )
+    emit('update', suggested || [])
+  } catch (e) {
+    console.error('Failed to get suggested rules:', e)
+  }
+}
+
 // Detect conflicts: same matchType + originValue with different targetValue
 const conflicts = computed(() => {
   const seen = new Map<string, string>()
   const conflictMsgs: string[] = []
 
   for (const r of rules.value) {
+    if (r.matchType === 'convert') continue
     const key = `${r.matchType}:${r.originValue}`
     const existing = seen.get(key)
     if (existing !== undefined && existing !== r.targetValue) {
@@ -65,10 +79,12 @@ const conflicts = computed(() => {
         {{ columnMapping.targetColumn }}
         <span class="type">({{ columnMapping.targetType }})</span>
       </span>
+      <button @click="suggestRules" class="btn-suggest">Suggest Rules</button>
     </div>
 
     <div v-for="(r, i) in rules" :key="i" class="rule-row">
       <select :value="r.matchType" @change="updateRule(i, 'matchType', ($event.target as HTMLSelectElement).value)">
+        <option value="convert">Convert (auto)</option>
         <option value="exact">Exact</option>
         <option value="prefix">Prefix</option>
         <option value="suffix">Suffix</option>
@@ -76,23 +92,28 @@ const conflicts = computed(() => {
         <option value="default">Default (*)</option>
       </select>
 
-      <input
-        v-if="r.matchType !== 'default'"
-        :value="r.originValue"
-        @input="updateRule(i, 'originValue', ($event.target as HTMLInputElement).value)"
-        placeholder="Origin value"
-        class="value-input"
-      />
-      <span v-else class="default-label">Any value</span>
+      <template v-if="r.matchType === 'convert'">
+        <span class="auto-label">Auto-convert to target type</span>
+      </template>
+      <template v-else>
+        <input
+          v-if="r.matchType !== 'default'"
+          :value="r.originValue"
+          @input="updateRule(i, 'originValue', ($event.target as HTMLInputElement).value)"
+          placeholder="Origin value"
+          class="value-input"
+        />
+        <span v-else class="default-label">Any value</span>
 
-      <span class="arrow">→</span>
+        <span class="arrow">→</span>
 
-      <input
-        :value="r.targetValue"
-        @input="updateRule(i, 'targetValue', ($event.target as HTMLInputElement).value)"
-        placeholder="Target value"
-        class="value-input"
-      />
+        <input
+          :value="r.targetValue"
+          @input="updateRule(i, 'targetValue', ($event.target as HTMLInputElement).value)"
+          placeholder="Target value"
+          class="value-input"
+        />
+      </template>
 
       <button @click="removeRule(i)" class="btn-remove">×</button>
     </div>
@@ -135,6 +156,22 @@ const conflicts = computed(() => {
   color: #89b4fa;
 }
 
+.btn-suggest {
+  margin-left: auto;
+  padding: 4px 12px;
+  background: #cba6f7;
+  color: #1e1e2e;
+  border: none;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-suggest:hover {
+  background: #b4befe;
+}
+
 .rule-row {
   display: flex;
   align-items: center;
@@ -149,7 +186,7 @@ const conflicts = computed(() => {
   border-radius: 4px;
   color: #cdd6f4;
   font-size: 13px;
-  min-width: 100px;
+  min-width: 120px;
 }
 
 .value-input {
@@ -167,6 +204,14 @@ const conflicts = computed(() => {
   padding: 6px 8px;
   color: #6c7086;
   font-style: italic;
+}
+
+.auto-label {
+  flex: 1;
+  padding: 6px 8px;
+  color: #a6e3a1;
+  font-style: italic;
+  font-size: 13px;
 }
 
 .btn-remove {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { entity } from '../../wailsjs/go/models'
+import AutocompleteSelect from './AutocompleteSelect.vue'
+import type { SelectOption } from './AutocompleteSelect.vue'
 
 const props = defineProps<{
   originColumns: entity.ColumnInfo[]
@@ -15,6 +17,7 @@ const emit = defineEmits<{
   autoMap: []
 }>()
 
+const collapsed = ref(false)
 const selectedOriginCol = ref('')
 const selectedTargetCol = ref('')
 
@@ -26,19 +29,36 @@ const mappedTargetCols = computed(() =>
   new Set(props.columnMappings.map(m => m.targetColumn))
 )
 
-const unmappedOriginCols = computed(() =>
-  props.originColumns.filter(c => !mappedOriginCols.value.has(c.name))
+const originOptions = computed<SelectOption[]>(() =>
+  props.originColumns
+    .filter(c => !mappedOriginCols.value.has(c.name))
+    .map(c => ({
+      value: c.name,
+      label: c.name,
+      detail: c.dataType,
+    }))
 )
 
-const unmappedTargetCols = computed(() =>
-  props.targetColumns.filter(c => !mappedTargetCols.value.has(c.name))
+const targetOptions = computed<SelectOption[]>(() =>
+  props.targetColumns
+    .filter(c => !mappedTargetCols.value.has(c.name))
+    .map(c => ({
+      value: c.name,
+      label: c.name,
+      detail: c.dataType,
+    }))
 )
 
-function addColumnMapping() {
-  if (!selectedOriginCol.value || !selectedTargetCol.value) return
+const mismatchCount = computed(() =>
+  props.columnMappings.filter(cm => cm.hasMismatch).length
+)
 
-  const oc = props.originColumns.find(c => c.name === selectedOriginCol.value)
-  const tc = props.targetColumns.find(c => c.name === selectedTargetCol.value)
+// Auto-add when both selections are made
+watch([selectedOriginCol, selectedTargetCol], ([origin, target]) => {
+  if (!origin || !target) return
+
+  const oc = props.originColumns.find(c => c.name === origin)
+  const tc = props.targetColumns.find(c => c.name === target)
   if (!oc || !tc) return
 
   const newMapping = new entity.ColumnMapping({
@@ -50,10 +70,10 @@ function addColumnMapping() {
     transformRules: [],
   })
 
-  emit('update', [...props.columnMappings, newMapping])
+  emit('update', [newMapping, ...props.columnMappings])
   selectedOriginCol.value = ''
   selectedTargetCol.value = ''
-}
+}, { flush: 'post' })
 
 function removeColumnMapping(originCol: string) {
   emit('update', props.columnMappings.filter(m => m.originColumn !== originCol))
@@ -62,46 +82,67 @@ function removeColumnMapping(originCol: string) {
 
 <template>
   <div class="column-mapper">
-    <div class="mapper-header">
-      <h4>{{ originTable }} → {{ targetTable }}</h4>
-      <button @click="emit('autoMap')" class="btn-auto">Auto-map</button>
-    </div>
-
-    <div class="add-col-mapping">
-      <select v-model="selectedOriginCol">
-        <option value="">Origin column...</option>
-        <option v-for="c in unmappedOriginCols" :key="c.name" :value="c.name">
-          {{ c.name }} ({{ c.dataType }})
-        </option>
-      </select>
-      <span class="arrow">→</span>
-      <select v-model="selectedTargetCol">
-        <option value="">Target column...</option>
-        <option v-for="c in unmappedTargetCols" :key="c.name" :value="c.name">
-          {{ c.name }} ({{ c.dataType }})
-        </option>
-      </select>
-      <button @click="addColumnMapping" :disabled="!selectedOriginCol || !selectedTargetCol" class="btn-add">
-        +
-      </button>
-    </div>
-
-    <div class="col-mapping-list">
-      <div v-for="cm in columnMappings" :key="cm.originColumn" class="col-mapping-item">
-        <div class="col-info">
-          <span class="col-name">{{ cm.originColumn }}</span>
-          <span class="col-type">{{ cm.originType }}</span>
-        </div>
-        <span class="arrow">→</span>
-        <div class="col-info">
-          <span class="col-name">{{ cm.targetColumn }}</span>
-          <span class="col-type">{{ cm.targetType }}</span>
-        </div>
-        <span v-if="cm.hasMismatch" class="mismatch-badge">Mismatch</span>
-        <span v-if="cm.hasMismatch && (cm.transformRules?.length ?? 0) > 0" class="rules-badge">
-          {{ cm.transformRules?.length ?? 0 }} rules
+    <div class="mapper-header" @click="collapsed = !collapsed">
+      <div class="header-left">
+        <span class="toggle-arrow">{{ collapsed ? '>' : 'v' }}</span>
+        <h4>{{ originTable }} → {{ targetTable }}</h4>
+        <span class="summary">
+          {{ columnMappings.length }} columns
+          <span v-if="mismatchCount > 0" class="mismatch-count">{{ mismatchCount }} mismatches</span>
         </span>
-        <button @click="removeColumnMapping(cm.originColumn)" class="btn-remove">×</button>
+      </div>
+      <button @click.stop="emit('autoMap')" class="btn-auto">Auto-map</button>
+    </div>
+
+    <div v-if="!collapsed" class="mapper-body">
+      <div class="add-col-mapping">
+        <AutocompleteSelect
+          v-model="selectedOriginCol"
+          :options="originOptions"
+          placeholder="Origin column..."
+        />
+        <span class="arrow">→</span>
+        <AutocompleteSelect
+          v-model="selectedTargetCol"
+          :options="targetOptions"
+          placeholder="Target column..."
+        />
+      </div>
+
+      <div class="col-mapping-list">
+        <table v-if="columnMappings.length > 0" class="mapping-table">
+          <thead>
+            <tr>
+              <th>Origin</th>
+              <th></th>
+              <th>Target</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="cm in columnMappings" :key="cm.originColumn">
+              <td>
+                <span class="col-name">{{ cm.originColumn }}</span>
+                <span class="col-type">{{ cm.originType }}</span>
+              </td>
+              <td class="arrow-cell">→</td>
+              <td>
+                <span class="col-name">{{ cm.targetColumn }}</span>
+                <span class="col-type">{{ cm.targetType }}</span>
+              </td>
+              <td>
+                <span v-if="cm.hasMismatch" class="mismatch-badge">Mismatch</span>
+                <span v-if="cm.hasMismatch && (cm.transformRules?.length ?? 0) > 0" class="rules-badge">
+                  {{ cm.transformRules?.length ?? 0 }} rules
+                </span>
+              </td>
+              <td>
+                <button @click="removeColumnMapping(cm.originColumn)" class="btn-remove">×</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </div>
@@ -119,12 +160,36 @@ function removeColumnMapping(originCol: string) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toggle-arrow {
+  color: #6c7086;
+  font-family: monospace;
+  font-size: 14px;
+  width: 16px;
 }
 
 .mapper-header h4 {
   margin: 0;
   color: #cdd6f4;
+}
+
+.summary {
+  color: #a6adc8;
+  font-size: 12px;
+}
+
+.mismatch-count {
+  color: #fab387;
+  font-weight: 600;
 }
 
 .btn-auto {
@@ -138,6 +203,10 @@ function removeColumnMapping(originCol: string) {
   cursor: pointer;
 }
 
+.mapper-body {
+  margin-top: 12px;
+}
+
 .add-col-mapping {
   display: flex;
   align-items: center;
@@ -145,49 +214,38 @@ function removeColumnMapping(originCol: string) {
   margin-bottom: 12px;
 }
 
-.add-col-mapping select {
-  flex: 1;
-  padding: 6px 10px;
-  background: #313244;
-  border: 1px solid #45475a;
-  border-radius: 4px;
-  color: #cdd6f4;
-  font-size: 13px;
-}
-
-.btn-add {
-  width: 32px;
-  height: 32px;
-  background: #a6e3a1;
-  color: #1e1e2e;
-  border: none;
-  border-radius: 4px;
-  font-size: 18px;
-  cursor: pointer;
-}
-
-.btn-add:disabled {
-  opacity: 0.4;
-}
-
 .arrow {
   color: #89b4fa;
 }
 
-.col-mapping-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: #313244;
-  border-radius: 4px;
-  margin-bottom: 4px;
+.col-mapping-list {
+  max-height: 300px;
+  overflow-y: auto;
 }
 
-.col-info {
-  display: flex;
-  flex-direction: column;
-  min-width: 120px;
+.mapping-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mapping-table th {
+  text-align: left;
+  color: #6c7086;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-bottom: 1px solid #313244;
+}
+
+.mapping-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #313244;
+}
+
+.arrow-cell {
+  color: #89b4fa;
+  text-align: center;
+  width: 24px;
 }
 
 .col-name {
@@ -199,6 +257,7 @@ function removeColumnMapping(originCol: string) {
 .col-type {
   color: #6c7086;
   font-size: 11px;
+  margin-left: 6px;
 }
 
 .mismatch-badge {
@@ -216,10 +275,10 @@ function removeColumnMapping(originCol: string) {
   color: #1e1e2e;
   border-radius: 10px;
   font-size: 11px;
+  margin-left: 4px;
 }
 
 .btn-remove {
-  margin-left: auto;
   width: 24px;
   height: 24px;
   background: transparent;
