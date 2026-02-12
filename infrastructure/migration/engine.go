@@ -149,10 +149,12 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 			// Extract origin PK value for ID tracking
 			originPK := e.extractPK(row, mapping)
 
-			// Only request PK back when we need to remap IDs (non-largest tables)
+			// For non-largest tables, remove the PK column so the DB
+			// auto-generates a new ID (avoids duplicate key conflicts).
 			returnPKCol := ""
-			if !step.IsLargest {
+			if !step.IsLargest && targetPKColumn != "" {
 				returnPKCol = targetPKColumn
+				delete(targetRow, targetPKColumn)
 			}
 			newPK, err := e.target.InsertRow(ctx, mapping.TargetTable, targetRow, returnPKCol)
 			if err != nil {
