@@ -27,6 +27,8 @@ type Engine struct {
 	targetPKs map[string][]string
 	// Maps origin table name -> target table name for FK resolution
 	originToTarget map[string]string
+	// Target tables that receive rows from multiple origin tables
+	sharedTargets map[string]bool
 }
 
 func NewEngine(
@@ -52,9 +54,17 @@ func (e *Engine) Execute(ctx context.Context, plan entity.MigrationPlan) error {
 	e.cancelFn = cancel
 	defer cancel()
 
-	// Build lookup maps for FK resolution
+	// Build lookup maps for FK resolution and detect shared targets
+	targetOriginCount := make(map[string]int)
 	for _, step := range plan.Steps {
 		e.originToTarget[step.TableMapping.OriginTable] = step.TableMapping.TargetTable
+		targetOriginCount[step.TableMapping.TargetTable]++
+	}
+	e.sharedTargets = make(map[string]bool)
+	for target, count := range targetOriginCount {
+		if count > 1 {
+			e.sharedTargets[target] = true
+		}
 	}
 
 	if err := e.target.DisableFKChecks(ctx); err != nil {
@@ -156,10 +166,12 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 			// Extract origin PK value for ID tracking
 			originPK := e.extractPK(row, mapping)
 
-			// For non-largest tables, remove the PK column so the DB
-			// auto-generates a new ID (avoids duplicate key conflicts).
+			// Determine whether to auto-generate PK:
+			// - Non-largest tables always need new IDs
+			// - Shared targets (multiple origins → same target) always need new IDs
+			needsNewPK := !step.IsLargest || e.sharedTargets[mapping.TargetTable]
 			returnPKCol := ""
-			if !step.IsLargest && targetPKColumn != "" {
+			if needsNewPK && targetPKColumn != "" {
 				returnPKCol = targetPKColumn
 				delete(targetRow, targetPKColumn)
 			}
@@ -179,15 +191,15 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 				return fmt.Errorf("row %d in %s: %w", totalProcessed, mapping.OriginTable, err)
 			}
 
-			// Track ID mapping
+			// Track ID mapping (old PK → new PK)
 			if originPK != nil {
-				if step.IsLargest {
-					// Largest table keeps its IDs — record identity mapping
+				if needsNewPK {
+					e.tracker.Record(mapping.OriginTable, originPK, newPK)
+				} else {
+					// Single-origin largest table keeps its IDs
 					if pkInt, ok := toInt64(originPK); ok {
 						e.tracker.Record(mapping.OriginTable, originPK, pkInt)
 					}
-				} else {
-					e.tracker.Record(mapping.OriginTable, originPK, newPK)
 				}
 			}
 
