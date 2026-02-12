@@ -98,6 +98,30 @@ func TestBuildPlan_OrderNumbersSequential(t *testing.T) {
 	}
 }
 
+// Verifies that FK ordering works when tables are renamed (empresa_user → user).
+// The planner uses origin table names for FK resolution, so empresa_local
+// (referenced by empresa_user) must be ordered before empresa_user.
+func TestBuildPlan_FKOrderingWithRenamedTables(t *testing.T) {
+	mappings := []entity.TableMapping{
+		{ID: "1", OriginTable: "empresa_user", TargetTable: "user"},
+		{ID: "2", OriginTable: "empresa_local", TargetTable: "local"},
+	}
+	schema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "empresa_user", RowCount: 500, ForeignKeys: []entity.FKInfo{
+				{ColumnName: "local_id", ReferencedTable: "empresa_local", ReferencedColumn: "id"},
+			}},
+			{Name: "empresa_local", RowCount: 50},
+		},
+	}
+
+	plan := BuildPlan(mappings, schema)
+
+	require.Len(t, plan.Steps, 2)
+	assert.Equal(t, "empresa_local", plan.Steps[0].TableMapping.OriginTable)
+	assert.Equal(t, "empresa_user", plan.Steps[1].TableMapping.OriginTable)
+}
+
 func TestBuildPlan_EmptyMappings(t *testing.T) {
 	plan := BuildPlan(nil, &entity.SchemaInfo{})
 	assert.Empty(t, plan.Steps)
