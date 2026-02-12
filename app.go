@@ -142,7 +142,8 @@ func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan) error {
 	if originSchema == nil {
 		return errNoSchema()
 	}
-	return s.migrationSvc.Execute(s.ctx, plan, originSchema)
+	targetSchema := s.connSvc.CachedTargetSchema()
+	return s.migrationSvc.Execute(s.ctx, plan, originSchema, targetSchema)
 }
 
 func (s *MigratorService) CancelMigration() {

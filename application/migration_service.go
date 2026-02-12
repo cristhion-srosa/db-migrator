@@ -38,22 +38,32 @@ func (s *MigrationService) BuildPlan(
 	return migration.BuildPlan(mappings, originSchema)
 }
 
-func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPlan, originSchema *entity.SchemaInfo) error {
+func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPlan, originSchema, targetSchema *entity.SchemaInfo) error {
 	s.tracker.Clear()
 
 	// Provide FK and PK definitions to the engine
 	fks := make(map[string][]entity.FKInfo)
-	pks := make(map[string][]string)
+	originPKs := make(map[string][]string)
 	for _, t := range originSchema.Tables {
 		if len(t.ForeignKeys) > 0 {
 			fks[t.Name] = t.ForeignKeys
 		}
 		if len(t.PrimaryKey) > 0 {
-			pks[t.Name] = t.PrimaryKey
+			originPKs[t.Name] = t.PrimaryKey
 		}
 	}
 	s.engine.SetOriginFKs(fks)
-	s.engine.SetOriginPKs(pks)
+	s.engine.SetOriginPKs(originPKs)
+
+	targetPKs := make(map[string][]string)
+	if targetSchema != nil {
+		for _, t := range targetSchema.Tables {
+			if len(t.PrimaryKey) > 0 {
+				targetPKs[t.Name] = t.PrimaryKey
+			}
+		}
+	}
+	s.engine.SetTargetPKs(targetPKs)
 
 	return s.engine.Execute(ctx, plan)
 }

@@ -11,18 +11,20 @@ import (
 	"go-db-migrator/domain/rule"
 )
 
-const batchSize = 1000
+const batchSize = 10000
 
 type Engine struct {
-	origin    port.DatabasePort
-	target    port.DatabasePort
-	tracker   port.IDTrackerPort
-	emitter   port.EventEmitterPort
-	cancelFn  context.CancelFunc
+	origin   port.DatabasePort
+	target   port.DatabasePort
+	tracker  port.IDTrackerPort
+	emitter  port.EventEmitterPort
+	cancelFn context.CancelFunc
 	// FK definitions from origin schema, keyed by table name
 	originFKs map[string][]entity.FKInfo
 	// PK columns from origin schema, keyed by table name
 	originPKs map[string][]string
+	// PK columns from target schema, keyed by table name
+	targetPKs map[string][]string
 	// Maps origin table name -> target table name for FK resolution
 	originToTarget map[string]string
 }
@@ -40,6 +42,7 @@ func NewEngine(
 		emitter:        emitter,
 		originFKs:      make(map[string][]entity.FKInfo),
 		originPKs:      make(map[string][]string),
+		targetPKs:      make(map[string][]string),
 		originToTarget: make(map[string]string),
 	}
 }
@@ -89,6 +92,10 @@ func (e *Engine) SetOriginFKs(fks map[string][]entity.FKInfo) {
 
 func (e *Engine) SetOriginPKs(pks map[string][]string) {
 	e.originPKs = pks
+}
+
+func (e *Engine) SetTargetPKs(pks map[string][]string) {
+	e.targetPKs = pks
 }
 
 func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, plan entity.MigrationPlan) error {
@@ -269,17 +276,12 @@ func (e *Engine) extractPK(row map[string]interface{}, mapping entity.TableMappi
 	return composite
 }
 
-// resolveTargetPKColumn maps the origin PK column to its target column name
-// via column mappings. Returns empty string if no single-column PK is found.
+// resolveTargetPKColumn returns the target table's single-column PK name.
+// Returns empty string if the target has no PK or a composite PK.
 func (e *Engine) resolveTargetPKColumn(mapping entity.TableMapping) string {
-	pkColumns := e.originPKs[mapping.OriginTable]
-	if len(pkColumns) != 1 {
-		return ""
-	}
-	for _, cm := range mapping.ColumnMappings {
-		if cm.OriginColumn == pkColumns[0] {
-			return cm.TargetColumn
-		}
+	pkColumns := e.targetPKs[mapping.TargetTable]
+	if len(pkColumns) == 1 {
+		return pkColumns[0]
 	}
 	return ""
 }

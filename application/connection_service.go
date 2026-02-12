@@ -92,3 +92,4 @@ func (s *ConnectionService) DisconnectAll() {
 func (s *ConnectionService) OriginDB() port.DatabasePort { return s.originDB }
 func (s *ConnectionService) TargetDB() port.DatabasePort { return s.targetDB }
 func (s *ConnectionService) CachedOriginSchema() *entity.SchemaInfo { return s.originSchema }
+func (s *ConnectionService) CachedTargetSchema() *entity.SchemaInfo { return s.targetSchema }

@@ -107,7 +107,7 @@ func TestMigrationService_Execute(t *testing.T) {
 		},
 	}
 
-	err := svc.Execute(context.Background(), plan, schema)
+	err := svc.Execute(context.Background(), plan, schema, &entity.SchemaInfo{})
 	require.NoError(t, err)
 
 	assert.Len(t, target.inserts, 1)
