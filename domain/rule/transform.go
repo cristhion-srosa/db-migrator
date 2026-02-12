@@ -2,6 +2,7 @@ package rule
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"go-db-migrator/domain/entity"
@@ -32,9 +33,13 @@ func ValidateRules(rules []entity.TransformRule) []string {
 }
 
 // ApplyRules transforms a value using the rule set.
-// It tries exact match first, then prefix/suffix/contains, then falls back to default ("*").
-func ApplyRules(value interface{}, rules []entity.TransformRule) (interface{}, error) {
+// It tries convert first, then exact match, then prefix/suffix/contains,
+// then falls back to default ("*"). The targetType (raw DB type like
+// "boolean", "bigint") is used to coerce matched string values into the
+// correct Go type for the target column.
+func ApplyRules(value interface{}, rules []entity.TransformRule, targetType string) (interface{}, error) {
 	strVal := fmt.Sprintf("%v", value)
+	targetCat := NormalizeType(targetType)
 
 	var defaultRule *entity.TransformRule
 
@@ -42,21 +47,27 @@ func ApplyRules(value interface{}, rules []entity.TransformRule) (interface{}, e
 		r := &rules[i]
 
 		switch r.MatchType {
+		case "convert":
+			converted, err := ConvertValue(value, targetCat)
+			if err == nil {
+				return converted, nil
+			}
+			// Fall through to next rule on failure
 		case "exact":
 			if strVal == r.OriginValue {
-				return r.TargetValue, nil
+				return coerceToTargetType(r.TargetValue, targetCat)
 			}
 		case "prefix":
 			if strings.HasPrefix(strVal, r.OriginValue) {
-				return r.TargetValue, nil
+				return coerceToTargetType(r.TargetValue, targetCat)
 			}
 		case "suffix":
 			if strings.HasSuffix(strVal, r.OriginValue) {
-				return r.TargetValue, nil
+				return coerceToTargetType(r.TargetValue, targetCat)
 			}
 		case "contains":
 			if strings.Contains(strVal, r.OriginValue) {
-				return r.TargetValue, nil
+				return coerceToTargetType(r.TargetValue, targetCat)
 			}
 		case "default":
 			defaultRule = r
@@ -64,8 +75,24 @@ func ApplyRules(value interface{}, rules []entity.TransformRule) (interface{}, e
 	}
 
 	if defaultRule != nil {
-		return defaultRule.TargetValue, nil
+		return coerceToTargetType(defaultRule.TargetValue, targetCat)
 	}
 
 	return nil, fmt.Errorf("no transform rule matches value '%s'", strVal)
+}
+
+// coerceToTargetType converts a string value from a matched rule into the
+// Go type expected by the target column, so database/sql doesn't fail on
+// type assertion (e.g. "true" → bool, "123" → int64).
+func coerceToTargetType(val string, targetCat string) (interface{}, error) {
+	switch targetCat {
+	case "bool":
+		return strconv.ParseBool(val)
+	case "int":
+		return strconv.ParseInt(val, 10, 64)
+	case "float":
+		return strconv.ParseFloat(val, 64)
+	default:
+		return val, nil
+	}
 }

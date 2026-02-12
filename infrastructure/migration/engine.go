@@ -197,7 +197,7 @@ func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMa
 
 		// Apply transform rules if there's a type mismatch
 		if cm.HasMismatch && len(cm.TransformRules) > 0 {
-			transformed, err := rule.ApplyRules(val, cm.TransformRules)
+			transformed, err := rule.ApplyRules(val, cm.TransformRules, cm.TargetType)
 			if err != nil {
 				return nil, fmt.Errorf("column %s: %w", cm.OriginColumn, err)
 			}
