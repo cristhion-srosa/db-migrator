@@ -207,7 +207,7 @@ func (a *PostgresAdapter) FetchRows(ctx context.Context, table string, columns [
 	return scanRows(rows, columns)
 }
 
-func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, returnPK bool) (int64, error) {
+func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (int64, error) {
 	cols := make([]string, 0, len(values))
 	vals := make([]interface{}, 0, len(values))
 	placeholders := make([]string, 0, len(values))
@@ -223,9 +223,8 @@ func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values ma
 	query := fmt.Sprintf(`INSERT INTO "%s" (%s) VALUES (%s)`,
 		table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
 
-	if returnPK {
-		// Assumes single-column integer PK as first column
-		query += " RETURNING " + cols[0]
+	if pkColumn != "" {
+		query += fmt.Sprintf(` RETURNING "%s"`, pkColumn)
 		var newID int64
 		err := a.db.QueryRowContext(ctx, query, vals...).Scan(&newID)
 		if err != nil {

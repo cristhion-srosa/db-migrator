@@ -11,7 +11,7 @@ type DatabasePort interface {
 	Close() error
 	IntrospectSchema(ctx context.Context) (*entity.SchemaInfo, error)
 	FetchRows(ctx context.Context, table string, columns []string, orderByPK []string, offset, limit int) ([]map[string]interface{}, error)
-	InsertRow(ctx context.Context, table string, values map[string]interface{}, returnPK bool) (int64, error)
+	InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (int64, error)
 	GetRowCount(ctx context.Context, table string) (int64, error)
 	DisableFKChecks(ctx context.Context) error
 	EnableFKChecks(ctx context.Context) error

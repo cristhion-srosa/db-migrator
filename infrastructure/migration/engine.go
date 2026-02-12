@@ -21,6 +21,8 @@ type Engine struct {
 	cancelFn  context.CancelFunc
 	// FK definitions from origin schema, keyed by table name
 	originFKs map[string][]entity.FKInfo
+	// PK columns from origin schema, keyed by table name
+	originPKs map[string][]string
 	// Maps origin table name -> target table name for FK resolution
 	originToTarget map[string]string
 }
@@ -37,6 +39,7 @@ func NewEngine(
 		tracker:        tracker,
 		emitter:        emitter,
 		originFKs:      make(map[string][]entity.FKInfo),
+		originPKs:      make(map[string][]string),
 		originToTarget: make(map[string]string),
 	}
 }
@@ -84,6 +87,10 @@ func (e *Engine) SetOriginFKs(fks map[string][]entity.FKInfo) {
 	e.originFKs = fks
 }
 
+func (e *Engine) SetOriginPKs(pks map[string][]string) {
+	e.originPKs = pks
+}
+
 func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, plan entity.MigrationPlan) error {
 	mapping := step.TableMapping
 
@@ -96,8 +103,11 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 		originColumns[i] = cm.OriginColumn
 	}
 
-	// Determine PK columns for ordering
-	pkColumns := e.getPKColumns(mapping)
+	// Determine PK columns for ordering and ID tracking
+	pkColumns := e.originPKs[mapping.OriginTable]
+
+	// Resolve target PK column for RETURNING clause
+	targetPKColumn := e.resolveTargetPKColumn(mapping)
 
 	var totalProcessed int64
 	offset := 0
@@ -139,7 +149,12 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 			// Extract origin PK value for ID tracking
 			originPK := e.extractPK(row, mapping)
 
-			newPK, err := e.target.InsertRow(ctx, mapping.TargetTable, targetRow, !step.IsLargest)
+			// Only request PK back when we need to remap IDs (non-largest tables)
+			returnPKCol := ""
+			if !step.IsLargest {
+				returnPKCol = targetPKColumn
+			}
+			newPK, err := e.target.InsertRow(ctx, mapping.TargetTable, targetRow, returnPKCol)
 			if err != nil {
 				rowJSON, _ := json.Marshal(row)
 				e.log("error", mapping.OriginTable, totalProcessed,
@@ -237,7 +252,7 @@ func (e *Engine) rewriteFKs(targetRow map[string]interface{}, mapping entity.Tab
 }
 
 func (e *Engine) extractPK(row map[string]interface{}, mapping entity.TableMapping) interface{} {
-	pkColumns := e.getPKColumns(mapping)
+	pkColumns := e.originPKs[mapping.OriginTable]
 	if len(pkColumns) == 0 {
 		return nil
 	}
@@ -252,28 +267,19 @@ func (e *Engine) extractPK(row map[string]interface{}, mapping entity.TableMappi
 	return composite
 }
 
-func (e *Engine) getPKColumns(mapping entity.TableMapping) []string {
-	var pkCols []string
+// resolveTargetPKColumn maps the origin PK column to its target column name
+// via column mappings. Returns empty string if no single-column PK is found.
+func (e *Engine) resolveTargetPKColumn(mapping entity.TableMapping) string {
+	pkColumns := e.originPKs[mapping.OriginTable]
+	if len(pkColumns) != 1 {
+		return ""
+	}
 	for _, cm := range mapping.ColumnMappings {
-		// We rely on the IsPrimaryKey flag from column mappings
-		// This is set during schema introspection
-		if isPKColumn(cm.OriginColumn, mapping) {
-			pkCols = append(pkCols, cm.OriginColumn)
+		if cm.OriginColumn == pkColumns[0] {
+			return cm.TargetColumn
 		}
 	}
-	return pkCols
-}
-
-func isPKColumn(colName string, mapping entity.TableMapping) bool {
-	for _, cm := range mapping.ColumnMappings {
-		if cm.OriginColumn == colName && cm.OriginType != "" {
-			// We can't determine PK from mapping alone — need schema info.
-			// The engine should be provided PK info externally.
-			// For now, return false; the planner will enrich this.
-			return false
-		}
-	}
-	return false
+	return ""
 }
 
 func (e *Engine) log(level, table string, row int64, message string) {

@@ -183,7 +183,7 @@ func (a *MySQLAdapter) FetchRows(ctx context.Context, table string, columns []st
 	return scanRows(rows, columns)
 }
 
-func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, returnPK bool) (int64, error) {
+func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (int64, error) {
 	cols := make([]string, 0, len(values))
 	vals := make([]interface{}, 0, len(values))
 	placeholders := make([]string, 0, len(values))
@@ -202,7 +202,7 @@ func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[s
 		return 0, fmt.Errorf("failed to insert into %s: %w", table, err)
 	}
 
-	if returnPK {
+	if pkColumn != "" {
 		return result.LastInsertId()
 	}
 	return 0, nil

@@ -41,14 +41,19 @@ func (s *MigrationService) BuildPlan(
 func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPlan, originSchema *entity.SchemaInfo) error {
 	s.tracker.Clear()
 
-	// Provide FK definitions to the engine for FK rewriting
+	// Provide FK and PK definitions to the engine
 	fks := make(map[string][]entity.FKInfo)
+	pks := make(map[string][]string)
 	for _, t := range originSchema.Tables {
 		if len(t.ForeignKeys) > 0 {
 			fks[t.Name] = t.ForeignKeys
 		}
+		if len(t.PrimaryKey) > 0 {
+			pks[t.Name] = t.PrimaryKey
+		}
 	}
 	s.engine.SetOriginFKs(fks)
+	s.engine.SetOriginPKs(pks)
 
 	return s.engine.Execute(ctx, plan)
 }

@@ -35,7 +35,7 @@ func (m *mockDatabasePort) FetchRows(ctx context.Context, table string, columns 
 	}
 	return m.rows[offset:end], nil
 }
-func (m *mockDatabasePort) InsertRow(ctx context.Context, table string, values map[string]interface{}, returnPK bool) (int64, error) {
+func (m *mockDatabasePort) InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (int64, error) {
 	if m.insertErr != nil {
 		return 0, m.insertErr
 	}
