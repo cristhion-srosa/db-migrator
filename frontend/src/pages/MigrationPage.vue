@@ -12,6 +12,7 @@ const { migrationPlan, progress, logs, migrationStatus, addLog, clearLogs, reset
 
 const emit = defineEmits<{
   back: []
+  exit: []
 }>()
 
 const validationErrors = ref<string[]>([])
@@ -75,6 +76,17 @@ function cancelMigration() {
   migrationStatus.value = 'error'
 }
 
+async function retryMigration() {
+  migrationStatus.value = 'idle'
+  progress.value = null
+  clearLogs()
+  migrationPlan.value = null
+  await buildPlan()
+  if (migrationPlan.value) {
+    await startMigration()
+  }
+}
+
 // Build plan on mount
 buildPlan()
 </script>
@@ -125,8 +137,13 @@ buildPlan()
         <div v-if="migrationStatus === 'completed'" class="status-complete">
           Migration completed successfully
         </div>
-        <div v-if="migrationStatus === 'error'" class="status-error">
-          Migration halted with errors. Check logs below.
+        <div v-if="migrationStatus === 'error'" class="error-actions">
+          <p class="status-error">Migration halted with errors. Check logs below.</p>
+          <div class="error-buttons">
+            <button @click="retryMigration" class="btn-retry">Retry</button>
+            <button @click="emit('back')" class="btn-go-back">Go Back</button>
+            <button @click="emit('exit')" class="btn-exit">Exit</button>
+          </div>
         </div>
       </div>
 
@@ -248,12 +265,71 @@ h3 {
 
 .status-error {
   padding: 14px;
-  background: rgba(243, 139, 168, 0.1);
   color: #f38ba8;
-  border-radius: 8px;
   text-align: center;
   font-weight: 600;
   font-size: 16px;
+  margin: 0;
+}
+
+.error-actions {
+  background: rgba(243, 139, 168, 0.1);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.error-buttons {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.btn-retry {
+  flex: 1;
+  padding: 12px 24px;
+  background: #89b4fa;
+  color: #1e1e2e;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-retry:hover {
+  background: #74c7ec;
+}
+
+.btn-go-back {
+  flex: 1;
+  padding: 12px 24px;
+  background: #f9e2af;
+  color: #1e1e2e;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-go-back:hover {
+  background: #f5c2e7;
+}
+
+.btn-exit {
+  flex: 1;
+  padding: 12px 24px;
+  background: #45475a;
+  color: #cdd6f4;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-exit:hover {
+  background: #585b70;
 }
 
 .validation-errors {

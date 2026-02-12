@@ -6,6 +6,7 @@ import ColumnMappingPage from './pages/ColumnMappingPage.vue'
 import TransformRulesPage from './pages/TransformRulesPage.vue'
 import MigrationPage from './pages/MigrationPage.vue'
 import { useMapping } from './composables/useMapping'
+import { useMigration } from './composables/useMigration'
 
 const currentStep = ref(1)
 
@@ -33,6 +34,11 @@ function back() {
   }
 }
 
+function exit() {
+  useMigration().reset()
+  currentStep.value = 1
+}
+
 const stepNames = ['Connect', 'Tables', 'Columns', 'Transforms', 'Migrate']
 </script>
 
@@ -58,7 +64,7 @@ const stepNames = ['Connect', 'Tables', 'Columns', 'Transforms', 'Migrate']
       <TableMappingPage v-if="currentStep === 2" @next="next" @back="back" />
       <ColumnMappingPage v-if="currentStep === 3" @next="next" @back="back" />
       <TransformRulesPage v-if="currentStep === 4" @next="next" @back="back" />
-      <MigrationPage v-if="currentStep === 5" @back="back" />
+      <MigrationPage v-if="currentStep === 5" @back="back" @exit="exit" />
     </main>
   </div>
 </template>
