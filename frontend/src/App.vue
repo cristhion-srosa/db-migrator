@@ -1,37 +1,20 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import ConnectionPage from './pages/ConnectionPage.vue'
 import TableMappingPage from './pages/TableMappingPage.vue'
 import ColumnMappingPage from './pages/ColumnMappingPage.vue'
 import TransformRulesPage from './pages/TransformRulesPage.vue'
 import MigrationPage from './pages/MigrationPage.vue'
-import { useMapping } from './composables/useMapping'
 import { useMigration } from './composables/useMigration'
 
 const currentStep = ref(1)
 
-const { tableMappings } = useMapping()
-
-const hasMismatches = computed(() =>
-  tableMappings.value.some(m =>
-    m.columnMappings.some(cm => cm.hasMismatch)
-  )
-)
-
 function next() {
-  if (currentStep.value === 3 && !hasMismatches.value) {
-    currentStep.value = 5
-  } else {
-    currentStep.value++
-  }
+  currentStep.value++
 }
 
 function back() {
-  if (currentStep.value === 5 && !hasMismatches.value) {
-    currentStep.value = 3
-  } else {
-    currentStep.value--
-  }
+  currentStep.value--
 }
 
 function exit() {
@@ -39,7 +22,7 @@ function exit() {
   currentStep.value = 1
 }
 
-const stepNames = ['Connect', 'Tables', 'Columns', 'Transforms', 'Migrate']
+const stepNames = ['Connect', 'Tables', 'Columns', 'Review', 'Migrate']
 </script>
 
 <template>

@@ -50,10 +50,6 @@ async function autoMap(mappingId: string, originTable: string, targetTable: stri
   }
 }
 
-const hasMismatches = () =>
-  tableMappings.value.some(m =>
-    m.columnMappings.some(cm => cm.hasMismatch)
-  )
 </script>
 
 <template>
@@ -75,9 +71,7 @@ const hasMismatches = () =>
 
     <div class="actions">
       <button @click="emit('back')" class="btn-back">← Back</button>
-      <button @click="emit('next')" class="btn-next">
-        {{ hasMismatches() ? 'Next: Transform Rules →' : 'Next: Review & Migrate →' }}
-      </button>
+      <button @click="emit('next')" class="btn-next">Next: Review →</button>
     </div>
   </div>
 </template>

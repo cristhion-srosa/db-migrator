@@ -137,22 +137,20 @@ const conflicts = computed(() => {
 
 <style scoped>
 .rule-editor {
-  background: #313244;
-  border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 12px;
+  margin-top: 4px;
 }
 
 .rule-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .col-label {
   color: #cdd6f4;
   font-weight: 500;
+  font-size: 14px;
 }
 
 .col-label .type {
@@ -167,18 +165,17 @@ const conflicts = computed(() => {
 
 .btn-suggest {
   margin-left: auto;
-  padding: 4px 12px;
-  background: #cba6f7;
-  color: #1e1e2e;
-  border: none;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 6px 14px;
+  background: #45475a;
+  color: #cdd6f4;
+  border: 1px solid #585b70;
+  border-radius: 6px;
+  font-size: 13px;
   cursor: pointer;
 }
 
 .btn-suggest:hover {
-  background: #b4befe;
+  background: #585b70;
 }
 
 .rule-row {
@@ -186,12 +183,15 @@ const conflicts = computed(() => {
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
+  padding: 8px;
+  background: #45475a;
+  border-radius: 4px;
 }
 
 .rule-row select {
   padding: 6px 8px;
-  background: #45475a;
-  border: 1px solid #585b70;
+  background: #585b70;
+  border: 1px solid #6c7086;
   border-radius: 4px;
   color: #cdd6f4;
   font-size: 13px;
@@ -201,8 +201,8 @@ const conflicts = computed(() => {
 .value-input {
   flex: 1;
   padding: 6px 8px;
-  background: #45475a;
-  border: 1px solid #585b70;
+  background: #585b70;
+  border: 1px solid #6c7086;
   border-radius: 4px;
   color: #cdd6f4;
   font-size: 13px;
@@ -224,13 +224,21 @@ const conflicts = computed(() => {
 }
 
 .btn-remove {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   background: transparent;
   color: #f38ba8;
   border: 1px solid #f38ba8;
   border-radius: 4px;
   cursor: pointer;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-remove:hover {
+  background: rgba(243, 139, 168, 0.1);
 }
 
 .conflicts {
@@ -262,10 +270,10 @@ const conflicts = computed(() => {
 }
 
 .btn-null {
-  padding: 4px 8px;
-  background: #45475a;
+  padding: 6px 10px;
+  background: #585b70;
   color: #6c7086;
-  border: 1px solid #585b70;
+  border: 1px solid #6c7086;
   border-radius: 4px;
   font-size: 11px;
   font-weight: 600;
@@ -280,21 +288,22 @@ const conflicts = computed(() => {
 }
 
 .btn-null:hover:not(.active) {
-  background: #585b70;
+  background: #6c7086;
 }
 
 .btn-add-rule {
-  padding: 6px 16px;
+  padding: 6px 14px;
   background: transparent;
   color: #89b4fa;
-  border: 1px dashed #89b4fa;
-  border-radius: 4px;
+  border: 1px dashed #585b70;
+  border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .btn-add-rule:hover {
   background: rgba(137, 180, 250, 0.1);
+  border-color: #89b4fa;
 }
 </style>

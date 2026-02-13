@@ -4,8 +4,7 @@ import ProgressBar from '../components/ProgressBar.vue'
 import LogPanel from '../components/LogPanel.vue'
 import { useMapping } from '../composables/useMapping'
 import { useMigration, type LogEntry, type MigrationProgress } from '../composables/useMigration'
-import { BuildMigrationPlan, ExecuteMigration, CancelMigration, ValidateTableMappings, ValidateData, ApplyValidationResolutions } from '../../wailsjs/go/main/MigratorService'
-import { entity } from '../../wailsjs/go/models'
+import { BuildMigrationPlan, ExecuteMigration, CancelMigration, ValidateTableMappings } from '../../wailsjs/go/main/MigratorService'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 
 const { tableMappings } = useMapping()
@@ -18,15 +17,10 @@ const emit = defineEmits<{
 
 const validationErrors = ref<string[]>([])
 const buildError = ref('')
-const dataIssues = ref<entity.ValidationIssue[]>([])
-const validatingData = ref(false)
-const issuesResolved = ref(false)
 
 async function buildPlan() {
   buildError.value = ''
   validationErrors.value = []
-  dataIssues.value = []
-  issuesResolved.value = false
 
   try {
     const errors = await ValidateTableMappings(tableMappings.value)
@@ -37,76 +31,8 @@ async function buildPlan() {
 
     const plan = await BuildMigrationPlan(tableMappings.value)
     migrationPlan.value = plan
-
-    // Run data validation after plan is built
-    await runDataValidation()
   } catch (e: any) {
     buildError.value = e.toString()
-  }
-}
-
-async function runDataValidation() {
-  validatingData.value = true
-  clearLogs()
-
-  // Register log listener so validation logs appear in real-time
-  EventsOn('migration:log', (data: LogEntry) => {
-    addLog(data)
-  })
-
-  try {
-    const result = await ValidateData(tableMappings.value)
-    if (result && result.issues && result.issues.length > 0) {
-      dataIssues.value = result.issues.map(i => {
-        i.resolution = 'ignore'
-        return i
-      })
-    }
-  } catch (e) {
-    console.error('Data validation failed:', e)
-  } finally {
-    validatingData.value = false
-  }
-}
-
-function issueLabel(issue: entity.ValidationIssue): string {
-  const count = issue.affectedRows.toLocaleString()
-  switch (issue.issueType) {
-    case 'null_not_null':
-      return `${count} rows with NULL in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (NOT NULL constraint)`
-    case 'zero_date':
-      return `${count} rows with zero date in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn}`
-    case 'empty_numeric':
-      return `${count} rows with empty string in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (numeric target)`
-    case 'type_mismatch':
-      return `${count} rows in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (type mismatch, no rules)`
-    case 'unique_violation':
-      return `${count} duplicate values across ${issue.originTable} on ${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (unique constraint)`
-    default:
-      return `${count} rows with issues in ${issue.originTable}.${issue.originColumn}`
-  }
-}
-
-function showNullOption(issue: entity.ValidationIssue): boolean {
-  return issue.issueType !== 'null_not_null'
-}
-
-function setResolution(index: number, resolution: string) {
-  dataIssues.value[index].resolution = resolution
-  if (resolution !== 'default') {
-    dataIssues.value[index].defaultValue = ''
-  }
-}
-
-async function applyResolutions() {
-  try {
-    const updated = await ApplyValidationResolutions(tableMappings.value, dataIssues.value)
-    if (updated) {
-      tableMappings.value = updated
-    }
-    issuesResolved.value = true
-  } catch (e) {
-    console.error('Failed to apply resolutions:', e)
   }
 }
 
@@ -193,55 +119,9 @@ buildPlan()
         </div>
       </div>
 
-      <!-- Data Validation Issues -->
-      <div v-if="validatingData" class="validating">
-        Validating data compatibility...
-      </div>
-
-      <div v-if="dataIssues.length > 0 && !issuesResolved" class="data-issues">
-        <h3>Data Issues Found</h3>
-        <p class="issues-subtitle">The following data problems may cause migration failures. Choose a resolution for each.</p>
-
-        <div v-for="(issue, idx) in dataIssues" :key="idx" class="issue-row">
-          <div class="issue-label">{{ issueLabel(issue) }}</div>
-          <div class="issue-actions">
-            <button
-              @click="setResolution(idx, 'skip')"
-              :class="{ active: issue.resolution === 'skip' }"
-              class="btn-resolution"
-            >Skip rows</button>
-            <button
-              @click="setResolution(idx, 'default')"
-              :class="{ active: issue.resolution === 'default' }"
-              class="btn-resolution"
-            >Set default</button>
-            <button
-              v-if="showNullOption(issue)"
-              @click="setResolution(idx, 'null')"
-              :class="{ active: issue.resolution === 'null' }"
-              class="btn-resolution"
-            >Convert to NULL</button>
-            <button
-              @click="setResolution(idx, 'ignore')"
-              :class="{ active: issue.resolution === 'ignore' }"
-              class="btn-resolution btn-ignore"
-            >Ignore</button>
-          </div>
-          <div v-if="issue.resolution === 'default'" class="default-input">
-            <input
-              v-model="issue.defaultValue"
-              placeholder="Default value"
-              class="value-input"
-            />
-          </div>
-        </div>
-
-        <button @click="applyResolutions" class="btn-apply">Apply & Continue</button>
-      </div>
-
       <div class="migration-controls">
         <button
-          v-if="migrationStatus === 'idle' && !validatingData && (dataIssues.length === 0 || issuesResolved)"
+          v-if="migrationStatus === 'idle'"
           @click="startMigration"
           class="btn-start"
         >
@@ -492,111 +372,5 @@ h3 {
   border-radius: 8px;
   font-size: 16px;
   cursor: pointer;
-}
-
-.validating {
-  padding: 14px;
-  background: rgba(137, 180, 250, 0.1);
-  color: #89b4fa;
-  border-radius: 8px;
-  text-align: center;
-  font-weight: 600;
-  margin-bottom: 16px;
-}
-
-.data-issues {
-  background: #1e1e2e;
-  border: 1px solid #f9e2af;
-  border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 16px;
-}
-
-.data-issues h3 {
-  color: #f9e2af;
-  margin: 0 0 4px 0;
-}
-
-.issues-subtitle {
-  color: #a6adc8;
-  font-size: 13px;
-  margin: 0 0 16px 0;
-}
-
-.issue-row {
-  background: #313244;
-  border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 8px;
-}
-
-.issue-label {
-  color: #cdd6f4;
-  font-size: 14px;
-  margin-bottom: 8px;
-}
-
-.issue-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.btn-resolution {
-  padding: 6px 14px;
-  background: #45475a;
-  color: #cdd6f4;
-  border: 1px solid #585b70;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.btn-resolution:hover {
-  background: #585b70;
-}
-
-.btn-resolution.active {
-  background: #89b4fa;
-  color: #1e1e2e;
-  border-color: #89b4fa;
-  font-weight: 600;
-}
-
-.btn-resolution.btn-ignore.active {
-  background: #6c7086;
-  color: #cdd6f4;
-  border-color: #6c7086;
-}
-
-.default-input {
-  margin-top: 8px;
-}
-
-.default-input .value-input {
-  width: 100%;
-  padding: 8px 12px;
-  background: #45475a;
-  border: 1px solid #585b70;
-  border-radius: 4px;
-  color: #cdd6f4;
-  font-size: 14px;
-}
-
-.btn-apply {
-  margin-top: 12px;
-  padding: 12px 32px;
-  background: #a6e3a1;
-  color: #1e1e2e;
-  border: none;
-  border-radius: 8px;
-  font-size: 16px;
-  font-weight: 700;
-  cursor: pointer;
-  width: 100%;
-}
-
-.btn-apply:hover {
-  background: #94e2d5;
 }
 </style>
