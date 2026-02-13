@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"go-db-migrator/domain/entity"
-	"go-db-migrator/domain/port"
-	"go-db-migrator/infrastructure/database"
+	"db-migrator/domain/entity"
+	"db-migrator/domain/port"
+	"db-migrator/infrastructure/database"
 )
 
 type ConnectionService struct {
@@ -89,7 +89,7 @@ func (s *ConnectionService) DisconnectAll() {
 	s.targetSchema = nil
 }
 
-func (s *ConnectionService) OriginDB() port.DatabasePort { return s.originDB }
-func (s *ConnectionService) TargetDB() port.DatabasePort { return s.targetDB }
+func (s *ConnectionService) OriginDB() port.DatabasePort            { return s.originDB }
+func (s *ConnectionService) TargetDB() port.DatabasePort            { return s.targetDB }
 func (s *ConnectionService) CachedOriginSchema() *entity.SchemaInfo { return s.originSchema }
 func (s *ConnectionService) CachedTargetSchema() *entity.SchemaInfo { return s.targetSchema }

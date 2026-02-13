@@ -3,7 +3,7 @@ package port
 import (
 	"context"
 
-	"go-db-migrator/domain/entity"
+	"db-migrator/domain/entity"
 )
 
 type IDTrackerPort interface {

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"go-db-migrator/domain/entity"
-	"go-db-migrator/domain/port"
-	"go-db-migrator/domain/rule"
-	"go-db-migrator/infrastructure/migration"
+	"db-migrator/domain/entity"
+	"db-migrator/domain/port"
+	"db-migrator/domain/rule"
+	"db-migrator/infrastructure/migration"
 )
 
 type MigrationService struct {

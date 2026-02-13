@@ -8,7 +8,7 @@ import (
 
 	_ "github.com/lib/pq"
 
-	"go-db-migrator/domain/entity"
+	"db-migrator/domain/entity"
 )
 
 type PostgresAdapter struct {

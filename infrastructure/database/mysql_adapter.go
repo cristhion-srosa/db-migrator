@@ -8,7 +8,7 @@ import (
 
 	_ "github.com/go-sql-driver/mysql"
 
-	"go-db-migrator/domain/entity"
+	"db-migrator/domain/entity"
 )
 
 type MySQLAdapter struct {

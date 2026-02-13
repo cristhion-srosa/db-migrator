@@ -1,4 +1,4 @@
-module go-db-migrator
+module db-migrator
 
 go 1.23
 

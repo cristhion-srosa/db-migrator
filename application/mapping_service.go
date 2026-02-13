@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"go-db-migrator/domain/entity"
-	"go-db-migrator/domain/rule"
+	"db-migrator/domain/entity"
+	"db-migrator/domain/rule"
 )
 
 type MappingService struct{}

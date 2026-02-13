@@ -3,7 +3,7 @@ package migration
 import (
 	"sort"
 
-	"go-db-migrator/domain/entity"
+	"db-migrator/domain/entity"
 )
 
 type stepGroup struct {

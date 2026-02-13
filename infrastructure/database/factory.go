@@ -3,7 +3,7 @@ package database
 import (
 	"fmt"
 
-	"go-db-migrator/domain/port"
+	"db-migrator/domain/port"
 )
 
 func NewDatabaseAdapter(driverType string) (port.DatabasePort, error) {

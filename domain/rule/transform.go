@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"go-db-migrator/domain/entity"
+	"db-migrator/domain/entity"
 )
 
 // ValidateRules checks for conflicting transform rules.

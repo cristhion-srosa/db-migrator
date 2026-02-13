@@ -8,20 +8,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go-db-migrator/domain/entity"
+	"db-migrator/domain/entity"
 )
 
 // Mock implementations for testing
 
 type mockDatabasePort struct {
-	rows       []map[string]interface{}
-	insertedPK int64
-	insertErr  error
+	rows        []map[string]interface{}
+	insertedPK  int64
+	insertErr   error
 	insertCalls []map[string]interface{}
 }
 
-func (m *mockDatabasePort) Connect(ctx context.Context, cfg entity.ConnectionConfig) error { return nil }
-func (m *mockDatabasePort) Close() error                                                   { return nil }
+func (m *mockDatabasePort) Connect(ctx context.Context, cfg entity.ConnectionConfig) error {
+	return nil
+}
+func (m *mockDatabasePort) Close() error { return nil }
 func (m *mockDatabasePort) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo, error) {
 	return nil, nil
 }

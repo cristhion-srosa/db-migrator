@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go-db-migrator/domain/entity"
-	"go-db-migrator/infrastructure/event"
+	"db-migrator/domain/entity"
+	"db-migrator/infrastructure/event"
 )
 
 // Reuses mock from engine tests via interface

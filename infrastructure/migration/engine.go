@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"go-db-migrator/domain/entity"
-	"go-db-migrator/domain/port"
-	"go-db-migrator/domain/rule"
+	"db-migrator/domain/entity"
+	"db-migrator/domain/port"
+	"db-migrator/domain/rule"
 )
 
 const batchSize = 10000

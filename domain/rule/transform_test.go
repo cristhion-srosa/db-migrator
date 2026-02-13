@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"go-db-migrator/domain/entity"
+	"db-migrator/domain/entity"
 )
 
 func TestValidateRules_NoConflicts(t *testing.T) {

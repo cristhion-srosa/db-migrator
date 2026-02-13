@@ -3,16 +3,16 @@ package main
 import (
 	"context"
 
-	"go-db-migrator/application"
-	"go-db-migrator/domain/entity"
-	"go-db-migrator/infrastructure/event"
+	"db-migrator/application"
+	"db-migrator/domain/entity"
+	"db-migrator/infrastructure/event"
 )
 
 type MigratorService struct {
-	ctx            context.Context
-	connSvc        *application.ConnectionService
-	mappingSvc     *application.MappingService
-	migrationSvc   *application.MigrationService
+	ctx          context.Context
+	connSvc      *application.ConnectionService
+	mappingSvc   *application.MappingService
+	migrationSvc *application.MigrationService
 }
 
 func NewMigratorService() *MigratorService {
