@@ -38,8 +38,8 @@ export function DisconnectAll() {
   return window['go']['main']['MigratorService']['DisconnectAll']();
 }
 
-export function ExecuteMigration(arg1) {
-  return window['go']['main']['MigratorService']['ExecuteMigration'](arg1);
+export function ExecuteMigration(arg1, arg2) {
+  return window['go']['main']['MigratorService']['ExecuteMigration'](arg1, arg2);
 }
 
 export function GetOriginSchema() {

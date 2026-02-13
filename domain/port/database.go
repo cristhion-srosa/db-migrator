@@ -18,4 +18,7 @@ type DatabasePort interface {
 	CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error)
 	DisableFKChecks(ctx context.Context) error
 	EnableFKChecks(ctx context.Context) error
+	BeginTx(ctx context.Context) error
+	CommitTx(ctx context.Context) error
+	RollbackTx(ctx context.Context) error
 }

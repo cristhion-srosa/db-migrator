@@ -89,8 +89,11 @@ func (m *mockDatabasePort) CountWhere(ctx context.Context, table, condition stri
 func (m *mockDatabasePort) CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
 	return 0, nil
 }
-func (m *mockDatabasePort) DisableFKChecks(ctx context.Context) error { return nil }
-func (m *mockDatabasePort) EnableFKChecks(ctx context.Context) error  { return nil }
+func (m *mockDatabasePort) DisableFKChecks(ctx context.Context) error  { return nil }
+func (m *mockDatabasePort) EnableFKChecks(ctx context.Context) error   { return nil }
+func (m *mockDatabasePort) BeginTx(ctx context.Context) error         { return nil }
+func (m *mockDatabasePort) CommitTx(ctx context.Context) error        { return nil }
+func (m *mockDatabasePort) RollbackTx(ctx context.Context) error      { return nil }
 
 type mockEmitter struct {
 	events []struct {

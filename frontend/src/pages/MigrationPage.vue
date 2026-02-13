@@ -4,10 +4,12 @@ import ProgressBar from '../components/ProgressBar.vue'
 import LogPanel from '../components/LogPanel.vue'
 import { useMapping } from '../composables/useMapping'
 import { useMigration, type LogEntry, type MigrationProgress } from '../composables/useMigration'
+import { useConfig } from '../composables/useConfig'
 import { BuildMigrationPlan, ExecuteMigration, CancelMigration, ValidateTableMappings } from '../../wailsjs/go/main/MigratorService'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 
 const { tableMappings } = useMapping()
+const { config } = useConfig()
 const { migrationPlan, progress, logs, migrationStatus, addLog, clearLogs, reset } = useMigration()
 
 const emit = defineEmits<{
@@ -56,7 +58,7 @@ async function startMigration() {
   })
 
   try {
-    await ExecuteMigration(migrationPlan.value)
+    await ExecuteMigration(migrationPlan.value, config.value)
     migrationStatus.value = 'completed'
   } catch (e: any) {
     migrationStatus.value = 'error'

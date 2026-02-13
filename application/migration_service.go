@@ -42,7 +42,7 @@ func (s *MigrationService) BuildPlan(
 	return migration.BuildPlan(mappings, originSchema)
 }
 
-func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPlan, originSchema, targetSchema *entity.SchemaInfo) error {
+func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPlan, originSchema, targetSchema *entity.SchemaInfo, config entity.MigrationConfig) error {
 	s.tracker.Clear()
 
 	// Provide FK and PK definitions to the engine
@@ -68,6 +68,7 @@ func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPla
 		}
 	}
 	s.engine.SetTargetPKs(targetPKs)
+	s.engine.SetWrapInTransaction(config.WrapInTransaction)
 
 	return s.engine.Execute(ctx, plan)
 }

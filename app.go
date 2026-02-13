@@ -134,7 +134,7 @@ func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping) (*e
 	return &plan, nil
 }
 
-func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan) error {
+func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan, config entity.MigrationConfig) error {
 	if s.migrationSvc == nil {
 		return errNoMigrationService()
 	}
@@ -143,7 +143,7 @@ func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan) error {
 		return errNoSchema()
 	}
 	targetSchema := s.connSvc.CachedTargetSchema()
-	return s.migrationSvc.Execute(s.ctx, plan, originSchema, targetSchema)
+	return s.migrationSvc.Execute(s.ctx, plan, originSchema, targetSchema, config)
 }
 
 func (s *MigratorService) CancelMigration() {

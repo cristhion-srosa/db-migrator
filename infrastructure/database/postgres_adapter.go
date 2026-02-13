@@ -13,7 +13,23 @@ import (
 
 type PostgresAdapter struct {
 	db     *sql.DB
+	tx     *sql.Tx
 	dbName string
+}
+
+// execer returns the active transaction if one exists, otherwise the db connection.
+// This allows all methods to transparently work inside a global transaction.
+type dbExecer interface {
+	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...interface{}) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row
+}
+
+func (a *PostgresAdapter) execer() dbExecer {
+	if a.tx != nil {
+		return a.tx
+	}
+	return a.db
 }
 
 func (a *PostgresAdapter) Connect(ctx context.Context, cfg entity.ConnectionConfig) error {
@@ -241,7 +257,7 @@ func (a *PostgresAdapter) FetchRows(ctx context.Context, table string, columns [
 	query := fmt.Sprintf(`SELECT %s FROM "%s" ORDER BY %s LIMIT $1 OFFSET $2`,
 		strings.Join(quotedCols, ", "), table, orderBy)
 
-	rows, err := a.db.QueryContext(ctx, query, limit, offset)
+	rows, err := a.execer().QueryContext(ctx, query, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch rows from %s: %w", table, err)
 	}
@@ -269,14 +285,14 @@ func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values ma
 	if pkColumn != "" {
 		query += fmt.Sprintf(` RETURNING "%s"`, pkColumn)
 		var newID int64
-		err := a.db.QueryRowContext(ctx, query, vals...).Scan(&newID)
+		err := a.execer().QueryRowContext(ctx, query, vals...).Scan(&newID)
 		if err != nil {
 			return 0, fmt.Errorf("failed to insert into %s: %w", table, err)
 		}
 		return newID, nil
 	}
 
-	_, err := a.db.ExecContext(ctx, query, vals...)
+	_, err := a.execer().ExecContext(ctx, query, vals...)
 	if err != nil {
 		return 0, fmt.Errorf("failed to insert into %s: %w", table, err)
 	}
@@ -288,11 +304,18 @@ func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns
 		return nil, nil
 	}
 
-	tx, err := a.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("begin transaction: %w", err)
+	// If a global transaction is active, use it directly; otherwise create a local one.
+	exec := a.execer()
+	var localTx *sql.Tx
+	if a.tx == nil {
+		var err error
+		localTx, err = a.db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, fmt.Errorf("begin transaction: %w", err)
+		}
+		defer localTx.Rollback()
+		exec = localTx
 	}
-	defer tx.Rollback()
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf(`INSERT INTO "%s" (`, table))
@@ -328,7 +351,7 @@ func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns
 
 	if pkColumn != "" && !skipDuplicates {
 		sb.WriteString(fmt.Sprintf(` RETURNING "%s"`, pkColumn))
-		queryRows, err := tx.QueryContext(ctx, sb.String(), allArgs...)
+		queryRows, err := exec.QueryContext(ctx, sb.String(), allArgs...)
 		if err != nil {
 			return nil, fmt.Errorf("batch insert into %s: %w", table, err)
 		}
@@ -346,33 +369,37 @@ func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns
 			return nil, fmt.Errorf("iterating returned pks: %w", err)
 		}
 
-		if err := tx.Commit(); err != nil {
-			return nil, fmt.Errorf("commit batch insert: %w", err)
+		if localTx != nil {
+			if err := localTx.Commit(); err != nil {
+				return nil, fmt.Errorf("commit batch insert: %w", err)
+			}
 		}
 		return pks, nil
 	}
 
-	_, err = tx.ExecContext(ctx, sb.String(), allArgs...)
+	_, err := exec.ExecContext(ctx, sb.String(), allArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("batch insert into %s: %w", table, err)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit batch insert: %w", err)
+	if localTx != nil {
+		if err := localTx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit batch insert: %w", err)
+		}
 	}
 	return nil, nil
 }
 
 func (a *PostgresAdapter) GetRowCount(ctx context.Context, table string) (int64, error) {
 	var count int64
-	err := a.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM "%s"`, table)).Scan(&count)
+	err := a.execer().QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM "%s"`, table)).Scan(&count)
 	return count, err
 }
 
 func (a *PostgresAdapter) CountWhere(ctx context.Context, table, condition string) (int64, error) {
 	var count int64
 	query := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, table, condition)
-	err := a.db.QueryRowContext(ctx, query).Scan(&count)
+	err := a.execer().QueryRowContext(ctx, query).Scan(&count)
 	return count, err
 }
 
@@ -384,17 +411,44 @@ func (a *PostgresAdapter) CountDuplicatesAcrossTables(ctx context.Context, table
 	}
 	query := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" t1 INNER JOIN "%s" t2 ON %s`,
 		table1, table2, strings.Join(conditions, " AND "))
-	err := a.db.QueryRowContext(ctx, query).Scan(&count)
+	err := a.execer().QueryRowContext(ctx, query).Scan(&count)
 	return count, err
 }
 
 // Disables FK checks by switching to replica role, which skips all triggers
 func (a *PostgresAdapter) DisableFKChecks(ctx context.Context) error {
-	_, err := a.db.ExecContext(ctx, "SET session_replication_role = 'replica'")
+	_, err := a.execer().ExecContext(ctx, "SET session_replication_role = 'replica'")
 	return err
 }
 
 func (a *PostgresAdapter) EnableFKChecks(ctx context.Context) error {
-	_, err := a.db.ExecContext(ctx, "SET session_replication_role = 'origin'")
+	_, err := a.execer().ExecContext(ctx, "SET session_replication_role = 'origin'")
+	return err
+}
+
+func (a *PostgresAdapter) BeginTx(ctx context.Context) error {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	a.tx = tx
+	return nil
+}
+
+func (a *PostgresAdapter) CommitTx(ctx context.Context) error {
+	if a.tx == nil {
+		return nil
+	}
+	err := a.tx.Commit()
+	a.tx = nil
+	return err
+}
+
+func (a *PostgresAdapter) RollbackTx(ctx context.Context) error {
+	if a.tx == nil {
+		return nil
+	}
+	err := a.tx.Rollback()
+	a.tx = nil
 	return err
 }

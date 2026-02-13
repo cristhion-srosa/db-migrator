@@ -20,7 +20,7 @@ export function DetectTypeMismatches(arg1:entity.TableMapping):Promise<Array<ent
 
 export function DisconnectAll():Promise<void>;
 
-export function ExecuteMigration(arg1:entity.MigrationPlan):Promise<void>;
+export function ExecuteMigration(arg1:entity.MigrationPlan,arg2:entity.MigrationConfig):Promise<void>;
 
 export function GetOriginSchema():Promise<entity.SchemaInfo>;
 

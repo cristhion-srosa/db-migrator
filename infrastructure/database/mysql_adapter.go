@@ -13,7 +13,15 @@ import (
 
 type MySQLAdapter struct {
 	db     *sql.DB
+	tx     *sql.Tx
 	dbName string
+}
+
+func (a *MySQLAdapter) execer() dbExecer {
+	if a.tx != nil {
+		return a.tx
+	}
+	return a.db
 }
 
 func (a *MySQLAdapter) Connect(ctx context.Context, cfg entity.ConnectionConfig) error {
@@ -212,7 +220,7 @@ func (a *MySQLAdapter) FetchRows(ctx context.Context, table string, columns []st
 	query := fmt.Sprintf("SELECT %s FROM `%s` ORDER BY %s LIMIT ? OFFSET ?",
 		strings.Join(quotedCols, ", "), table, orderBy)
 
-	rows, err := a.db.QueryContext(ctx, query, limit, offset)
+	rows, err := a.execer().QueryContext(ctx, query, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch rows from %s: %w", table, err)
 	}
@@ -235,7 +243,7 @@ func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[s
 	query := fmt.Sprintf("INSERT INTO `%s` (%s) VALUES (%s)",
 		table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
 
-	result, err := a.db.ExecContext(ctx, query, vals...)
+	result, err := a.execer().ExecContext(ctx, query, vals...)
 	if err != nil {
 		return 0, fmt.Errorf("failed to insert into %s: %w", table, err)
 	}
@@ -251,11 +259,18 @@ func (a *MySQLAdapter) InsertBatch(ctx context.Context, table string, columns []
 		return nil, nil
 	}
 
-	tx, err := a.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("begin transaction: %w", err)
+	// If a global transaction is active, use it directly; otherwise create a local one.
+	exec := a.execer()
+	var localTx *sql.Tx
+	if a.tx == nil {
+		var err error
+		localTx, err = a.db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, fmt.Errorf("begin transaction: %w", err)
+		}
+		defer localTx.Rollback()
+		exec = localTx
 	}
-	defer tx.Rollback()
 
 	var sb strings.Builder
 	if skipDuplicates {
@@ -282,7 +297,7 @@ func (a *MySQLAdapter) InsertBatch(ctx context.Context, table string, columns []
 		allArgs = append(allArgs, row...)
 	}
 
-	result, err := tx.ExecContext(ctx, sb.String(), allArgs...)
+	result, err := exec.ExecContext(ctx, sb.String(), allArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("batch insert into %s: %w", table, err)
 	}
@@ -300,22 +315,24 @@ func (a *MySQLAdapter) InsertBatch(ctx context.Context, table string, columns []
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit batch insert: %w", err)
+	if localTx != nil {
+		if err := localTx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit batch insert: %w", err)
+		}
 	}
 	return pks, nil
 }
 
 func (a *MySQLAdapter) GetRowCount(ctx context.Context, table string) (int64, error) {
 	var count int64
-	err := a.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM `%s`", table)).Scan(&count)
+	err := a.execer().QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM `%s`", table)).Scan(&count)
 	return count, err
 }
 
 func (a *MySQLAdapter) CountWhere(ctx context.Context, table, condition string) (int64, error) {
 	var count int64
 	query := fmt.Sprintf("SELECT COUNT(*) FROM `%s` WHERE %s", table, condition)
-	err := a.db.QueryRowContext(ctx, query).Scan(&count)
+	err := a.execer().QueryRowContext(ctx, query).Scan(&count)
 	return count, err
 }
 
@@ -327,16 +344,43 @@ func (a *MySQLAdapter) CountDuplicatesAcrossTables(ctx context.Context, table1 s
 	}
 	query := fmt.Sprintf("SELECT COUNT(*) FROM `%s` t1 INNER JOIN `%s` t2 ON %s",
 		table1, table2, strings.Join(conditions, " AND "))
-	err := a.db.QueryRowContext(ctx, query).Scan(&count)
+	err := a.execer().QueryRowContext(ctx, query).Scan(&count)
 	return count, err
 }
 
 func (a *MySQLAdapter) DisableFKChecks(ctx context.Context) error {
-	_, err := a.db.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS = 0")
+	_, err := a.execer().ExecContext(ctx, "SET FOREIGN_KEY_CHECKS = 0")
 	return err
 }
 
 func (a *MySQLAdapter) EnableFKChecks(ctx context.Context) error {
-	_, err := a.db.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS = 1")
+	_, err := a.execer().ExecContext(ctx, "SET FOREIGN_KEY_CHECKS = 1")
+	return err
+}
+
+func (a *MySQLAdapter) BeginTx(ctx context.Context) error {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	a.tx = tx
+	return nil
+}
+
+func (a *MySQLAdapter) CommitTx(ctx context.Context) error {
+	if a.tx == nil {
+		return nil
+	}
+	err := a.tx.Commit()
+	a.tx = nil
+	return err
+}
+
+func (a *MySQLAdapter) RollbackTx(ctx context.Context) error {
+	if a.tx == nil {
+		return nil
+	}
+	err := a.tx.Rollback()
+	a.tx = nil
 	return err
 }

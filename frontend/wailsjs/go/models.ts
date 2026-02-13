@@ -118,6 +118,18 @@ export namespace entity {
 	        this.referencedColumn = source["referencedColumn"];
 	    }
 	}
+	export class MigrationConfig {
+	    wrapInTransaction: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MigrationConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.wrapInTransaction = source["wrapInTransaction"];
+	    }
+	}
 	export class TableMapping {
 	    id: string;
 	    originTable: string;

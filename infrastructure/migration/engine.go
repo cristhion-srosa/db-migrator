@@ -34,6 +34,8 @@ type Engine struct {
 	originToTarget map[string]string
 	// Target tables that receive rows from multiple origin tables
 	sharedTargets map[string]bool
+	// Whether to wrap the entire migration in a single transaction
+	wrapInTransaction bool
 }
 
 func NewEngine(
@@ -72,23 +74,52 @@ func (e *Engine) Execute(ctx context.Context, plan entity.MigrationPlan) error {
 		}
 	}
 
+	if e.wrapInTransaction {
+		if err := e.target.BeginTx(ctx); err != nil {
+			return fmt.Errorf("failed to begin transaction: %w", err)
+		}
+	}
+
 	if err := e.target.DisableFKChecks(ctx); err != nil {
+		if e.wrapInTransaction {
+			e.target.RollbackTx(ctx)
+			e.log("info", "", 0, "Transaction rolled back, target database unchanged")
+		}
 		return fmt.Errorf("failed to disable FK checks: %w", err)
 	}
 
 	for _, step := range plan.Steps {
 		if err := ctx.Err(); err != nil {
+			if e.wrapInTransaction {
+				e.log("info", "", 0, "Migration cancelled, rolling back transaction...")
+				e.target.RollbackTx(ctx)
+				e.log("info", "", 0, "Transaction rolled back, target database unchanged")
+			}
 			return err
 		}
 
 		if err := e.executeStep(ctx, step, plan); err != nil {
 			e.target.EnableFKChecks(ctx)
+			if e.wrapInTransaction {
+				e.log("info", "", 0, "Migration failed, rolling back transaction...")
+				e.target.RollbackTx(ctx)
+				e.log("info", "", 0, "Transaction rolled back, target database unchanged")
+			}
 			return err
 		}
 	}
 
 	if err := e.target.EnableFKChecks(ctx); err != nil {
+		if e.wrapInTransaction {
+			e.target.RollbackTx(ctx)
+		}
 		return fmt.Errorf("failed to re-enable FK checks: %w", err)
+	}
+
+	if e.wrapInTransaction {
+		if err := e.target.CommitTx(ctx); err != nil {
+			return fmt.Errorf("failed to commit transaction: %w", err)
+		}
 	}
 
 	e.emitter.Emit("migration:complete", nil)
@@ -111,6 +142,10 @@ func (e *Engine) SetOriginPKs(pks map[string][]string) {
 
 func (e *Engine) SetTargetPKs(pks map[string][]string) {
 	e.targetPKs = pks
+}
+
+func (e *Engine) SetWrapInTransaction(wrap bool) {
+	e.wrapInTransaction = wrap
 }
 
 // pendingRow holds a transformed row waiting to be inserted in a batch.

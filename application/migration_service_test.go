@@ -72,8 +72,11 @@ func (m *mockDB) CountWhere(ctx context.Context, table, condition string) (int64
 func (m *mockDB) CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
 	return 0, nil
 }
-func (m *mockDB) DisableFKChecks(ctx context.Context) error { return nil }
-func (m *mockDB) EnableFKChecks(ctx context.Context) error  { return nil }
+func (m *mockDB) DisableFKChecks(ctx context.Context) error  { return nil }
+func (m *mockDB) EnableFKChecks(ctx context.Context) error   { return nil }
+func (m *mockDB) BeginTx(ctx context.Context) error          { return nil }
+func (m *mockDB) CommitTx(ctx context.Context) error         { return nil }
+func (m *mockDB) RollbackTx(ctx context.Context) error       { return nil }
 
 func TestMigrationService_BuildPlan(t *testing.T) {
 	emitter := event.NewMockEmitter()
@@ -134,7 +137,7 @@ func TestMigrationService_Execute(t *testing.T) {
 		},
 	}
 
-	err := svc.Execute(context.Background(), plan, schema, &entity.SchemaInfo{})
+	err := svc.Execute(context.Background(), plan, schema, &entity.SchemaInfo{}, entity.MigrationConfig{})
 	require.NoError(t, err)
 
 	assert.Len(t, target.inserts, 1)
