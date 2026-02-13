@@ -38,8 +38,27 @@ func ValidateRules(rules []entity.TransformRule) []string {
 // "boolean", "bigint") is used to coerce matched string values into the
 // correct Go type for the target column.
 func ApplyRules(value interface{}, rules []entity.TransformRule, targetType string) (interface{}, error) {
-	strVal := fmt.Sprintf("%v", value)
 	targetCat := NormalizeType(targetType)
+
+	// Handle nil input: look for rules that match NULL origin values
+	if value == nil {
+		for i := range rules {
+			r := &rules[i]
+			if r.OriginValue == "NULL" {
+				return coerceToTargetType(r.TargetValue, targetCat)
+			}
+		}
+		// Check for default rule as fallback
+		for i := range rules {
+			r := &rules[i]
+			if r.MatchType == "default" {
+				return coerceToTargetType(r.TargetValue, targetCat)
+			}
+		}
+		return nil, nil
+	}
+
+	strVal := fmt.Sprintf("%v", value)
 
 	var defaultRule *entity.TransformRule
 
@@ -85,6 +104,9 @@ func ApplyRules(value interface{}, rules []entity.TransformRule, targetType stri
 // Go type expected by the target column, so database/sql doesn't fail on
 // type assertion (e.g. "true" → bool, "123" → int64).
 func coerceToTargetType(val string, targetCat string) (interface{}, error) {
+	if val == "NULL" {
+		return nil, nil
+	}
 	switch targetCat {
 	case "bool":
 		return strconv.ParseBool(val)

@@ -107,12 +107,21 @@ const conflicts = computed(() => {
 
         <span class="arrow">→</span>
 
-        <input
-          :value="r.targetValue"
-          @input="updateRule(i, 'targetValue', ($event.target as HTMLInputElement).value)"
-          placeholder="Target value"
-          class="value-input"
-        />
+        <div class="target-value-group">
+          <input
+            :value="r.targetValue"
+            @input="updateRule(i, 'targetValue', ($event.target as HTMLInputElement).value)"
+            placeholder="Target value"
+            class="value-input"
+            :class="{ 'is-null': r.targetValue === 'NULL' }"
+          />
+          <button
+            @click="updateRule(i, 'targetValue', r.targetValue === 'NULL' ? '' : 'NULL')"
+            class="btn-null"
+            :class="{ active: r.targetValue === 'NULL' }"
+            title="Set value to NULL"
+          >NULL</button>
+        </div>
       </template>
 
       <button @click="removeRule(i)" class="btn-remove">×</button>
@@ -235,6 +244,43 @@ const conflicts = computed(() => {
   background: rgba(243, 139, 168, 0.1);
   border-radius: 4px;
   margin-bottom: 4px;
+}
+
+.target-value-group {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.target-value-group .value-input {
+  flex: 1;
+}
+
+.target-value-group .value-input.is-null {
+  color: #f9e2af;
+  font-style: italic;
+}
+
+.btn-null {
+  padding: 4px 8px;
+  background: #45475a;
+  color: #6c7086;
+  border: 1px solid #585b70;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-null.active {
+  background: #f9e2af;
+  color: #1e1e2e;
+  border-color: #f9e2af;
+}
+
+.btn-null:hover:not(.active) {
+  background: #585b70;
 }
 
 .btn-add-rule {
