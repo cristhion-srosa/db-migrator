@@ -46,6 +46,12 @@ func (m *mockDatabasePort) InsertRow(ctx context.Context, table string, values m
 func (m *mockDatabasePort) GetRowCount(ctx context.Context, table string) (int64, error) {
 	return int64(len(m.rows)), nil
 }
+func (m *mockDatabasePort) CountWhere(ctx context.Context, table, condition string) (int64, error) {
+	return 0, nil
+}
+func (m *mockDatabasePort) CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
+	return 0, nil
+}
 func (m *mockDatabasePort) DisableFKChecks(ctx context.Context) error { return nil }
 func (m *mockDatabasePort) EnableFKChecks(ctx context.Context) error  { return nil }
 

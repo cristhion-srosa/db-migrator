@@ -13,6 +13,8 @@ type DatabasePort interface {
 	FetchRows(ctx context.Context, table string, columns []string, orderByPK []string, offset, limit int) ([]map[string]interface{}, error)
 	InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (int64, error)
 	GetRowCount(ctx context.Context, table string) (int64, error)
+	CountWhere(ctx context.Context, table, condition string) (int64, error)
+	CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error)
 	DisableFKChecks(ctx context.Context) error
 	EnableFKChecks(ctx context.Context) error
 }

@@ -45,6 +45,12 @@ func (m *mockDB) InsertRow(ctx context.Context, table string, values map[string]
 func (m *mockDB) GetRowCount(ctx context.Context, table string) (int64, error) {
 	return int64(len(m.rows)), nil
 }
+func (m *mockDB) CountWhere(ctx context.Context, table, condition string) (int64, error) {
+	return 0, nil
+}
+func (m *mockDB) CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
+	return 0, nil
+}
 func (m *mockDB) DisableFKChecks(ctx context.Context) error { return nil }
 func (m *mockDB) EnableFKChecks(ctx context.Context) error  { return nil }
 

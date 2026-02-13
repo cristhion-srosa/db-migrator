@@ -172,6 +172,49 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 		return nil, err
 	}
 
+	// 5. Get all unique indexes/constraints for all tables (single query via pg_catalog)
+	ucRows, err := a.db.QueryContext(ctx,
+		`SELECT t.relname, i.relname, a.attname
+		 FROM pg_index ix
+		 JOIN pg_class t ON ix.indrelid = t.oid
+		 JOIN pg_class i ON ix.indexrelid = i.oid
+		 JOIN pg_namespace n ON t.relnamespace = n.oid
+		 CROSS JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
+		 JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+		 WHERE ix.indisunique AND NOT ix.indisprimary AND n.nspname = 'public'
+		 ORDER BY t.relname, i.relname, k.ord`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query unique constraints: %w", err)
+	}
+	defer ucRows.Close()
+
+	// Group columns by (table, constraint)
+	type ucKey struct{ table, constraint string }
+	ucMap := make(map[ucKey][]string)
+	var ucOrder []ucKey
+	for ucRows.Next() {
+		var tableName, constraintName, colName string
+		if err := ucRows.Scan(&tableName, &constraintName, &colName); err != nil {
+			return nil, err
+		}
+		key := ucKey{tableName, constraintName}
+		if _, exists := ucMap[key]; !exists {
+			ucOrder = append(ucOrder, key)
+		}
+		ucMap[key] = append(ucMap[key], colName)
+	}
+	if err := ucRows.Err(); err != nil {
+		return nil, err
+	}
+	for _, key := range ucOrder {
+		if t, ok := tableMap[key.table]; ok {
+			t.UniqueConstraints = append(t.UniqueConstraints, entity.UniqueConstraint{
+				ConstraintName: key.constraint,
+				Columns:        ucMap[key],
+			})
+		}
+	}
+
 	tables := make([]entity.TableInfo, 0, len(tableOrder))
 	for _, name := range tableOrder {
 		tables = append(tables, *tableMap[name])
@@ -243,6 +286,25 @@ func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values ma
 func (a *PostgresAdapter) GetRowCount(ctx context.Context, table string) (int64, error) {
 	var count int64
 	err := a.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM "%s"`, table)).Scan(&count)
+	return count, err
+}
+
+func (a *PostgresAdapter) CountWhere(ctx context.Context, table, condition string) (int64, error) {
+	var count int64
+	query := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, table, condition)
+	err := a.db.QueryRowContext(ctx, query).Scan(&count)
+	return count, err
+}
+
+func (a *PostgresAdapter) CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
+	var count int64
+	conditions := make([]string, len(cols1))
+	for i := range cols1 {
+		conditions[i] = fmt.Sprintf(`t1."%s" = t2."%s"`, cols1[i], cols2[i])
+	}
+	query := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" t1 INNER JOIN "%s" t2 ON %s`,
+		table1, table2, strings.Join(conditions, " AND "))
+	err := a.db.QueryRowContext(ctx, query).Scan(&count)
 	return count, err
 }
 

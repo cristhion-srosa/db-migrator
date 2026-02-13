@@ -1,10 +1,12 @@
 package entity
 
 type TableMapping struct {
-	ID             string          `json:"id"`
-	OriginTable    string          `json:"originTable"`
-	TargetTable    string          `json:"targetTable"`
-	ColumnMappings []ColumnMapping `json:"columnMappings"`
+	ID              string          `json:"id"`
+	OriginTable     string          `json:"originTable"`
+	TargetTable     string          `json:"targetTable"`
+	ColumnMappings  []ColumnMapping `json:"columnMappings"`
+	SkipNullColumns    []string        `json:"skipNullColumns,omitempty"`
+	SkipDuplicateErrors bool           `json:"skipDuplicateErrors,omitempty"`
 }
 
 type ColumnMapping struct {

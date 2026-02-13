@@ -148,6 +148,44 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 		return nil, err
 	}
 
+	// 4. Get all unique constraints for all tables (single query)
+	ucRows, err := a.db.QueryContext(ctx,
+		`SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME
+		 FROM information_schema.STATISTICS
+		 WHERE TABLE_SCHEMA = ? AND NON_UNIQUE = 0 AND INDEX_NAME != 'PRIMARY'
+		 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`,
+		a.dbName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query unique constraints: %w", err)
+	}
+	defer ucRows.Close()
+
+	type ucKey struct{ table, constraint string }
+	ucMap := make(map[ucKey][]string)
+	var ucOrder []ucKey
+	for ucRows.Next() {
+		var tableName, indexName, colName string
+		if err := ucRows.Scan(&tableName, &indexName, &colName); err != nil {
+			return nil, err
+		}
+		key := ucKey{tableName, indexName}
+		if _, exists := ucMap[key]; !exists {
+			ucOrder = append(ucOrder, key)
+		}
+		ucMap[key] = append(ucMap[key], colName)
+	}
+	if err := ucRows.Err(); err != nil {
+		return nil, err
+	}
+	for _, key := range ucOrder {
+		if t, ok := tableMap[key.table]; ok {
+			t.UniqueConstraints = append(t.UniqueConstraints, entity.UniqueConstraint{
+				ConstraintName: key.constraint,
+				Columns:        ucMap[key],
+			})
+		}
+	}
+
 	tables := make([]entity.TableInfo, 0, len(tableOrder))
 	for _, name := range tableOrder {
 		tables = append(tables, *tableMap[name])
@@ -211,6 +249,25 @@ func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[s
 func (a *MySQLAdapter) GetRowCount(ctx context.Context, table string) (int64, error) {
 	var count int64
 	err := a.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM `%s`", table)).Scan(&count)
+	return count, err
+}
+
+func (a *MySQLAdapter) CountWhere(ctx context.Context, table, condition string) (int64, error) {
+	var count int64
+	query := fmt.Sprintf("SELECT COUNT(*) FROM `%s` WHERE %s", table, condition)
+	err := a.db.QueryRowContext(ctx, query).Scan(&count)
+	return count, err
+}
+
+func (a *MySQLAdapter) CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
+	var count int64
+	conditions := make([]string, len(cols1))
+	for i := range cols1 {
+		conditions[i] = fmt.Sprintf("t1.`%s` = t2.`%s`", cols1[i], cols2[i])
+	}
+	query := fmt.Sprintf("SELECT COUNT(*) FROM `%s` t1 INNER JOIN `%s` t2 ON %s",
+		table1, table2, strings.Join(conditions, " AND "))
+	err := a.db.QueryRowContext(ctx, query).Scan(&count)
 	return count, err
 }
 

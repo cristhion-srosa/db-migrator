@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"go-db-migrator/domain/entity"
@@ -163,6 +164,12 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 				return fmt.Errorf("row %d in %s: %w", totalProcessed, mapping.OriginTable, err)
 			}
 
+			// Skip row if any SkipNullColumns have nil values
+			if e.shouldSkipRow(row, mapping) {
+				e.log("info", mapping.OriginTable, totalProcessed, "Skipped row (null in skip column)")
+				continue
+			}
+
 			// Extract origin PK value for ID tracking
 			originPK := e.extractPK(row, mapping)
 
@@ -177,6 +184,11 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 			}
 			newPK, err := e.target.InsertRow(ctx, mapping.TargetTable, targetRow, returnPKCol)
 			if err != nil {
+				if mapping.SkipDuplicateErrors && isDuplicateKeyError(err) {
+					e.log("warn", mapping.OriginTable, totalProcessed,
+						fmt.Sprintf("Skipped duplicate row: %v", err))
+					continue
+				}
 				rowJSON, _ := json.Marshal(row)
 				e.log("error", mapping.OriginTable, totalProcessed,
 					fmt.Sprintf("Insert failed: %v", err))
@@ -298,6 +310,15 @@ func (e *Engine) resolveTargetPKColumn(mapping entity.TableMapping) string {
 	return ""
 }
 
+func (e *Engine) shouldSkipRow(row map[string]interface{}, mapping entity.TableMapping) bool {
+	for _, col := range mapping.SkipNullColumns {
+		if row[col] == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) log(level, table string, row int64, message string) {
 	e.emitter.Emit("migration:log", entity.LogEntry{
 		Timestamp: time.Now(),
@@ -306,6 +327,15 @@ func (e *Engine) log(level, table string, row int64, message string) {
 		Row:       row,
 		Message:   message,
 	})
+}
+
+func isDuplicateKeyError(err error) bool {
+	msg := err.Error()
+	// PostgreSQL: "duplicate key value violates unique constraint"
+	// MySQL: "Duplicate entry ... for key" or error code 1062
+	return strings.Contains(msg, "duplicate key") ||
+		strings.Contains(msg, "Duplicate entry") ||
+		strings.Contains(msg, "Error 1062")
 }
 
 func toInt64(v interface{}) (int64, bool) {
