@@ -5,11 +5,12 @@ type SchemaInfo struct {
 }
 
 type TableInfo struct {
-	Name        string       `json:"name"`
-	Columns     []ColumnInfo `json:"columns"`
-	PrimaryKey  []string     `json:"primaryKey"`
-	ForeignKeys []FKInfo     `json:"foreignKeys"`
-	RowCount    int64        `json:"rowCount"`
+	Name              string             `json:"name"`
+	Columns           []ColumnInfo       `json:"columns"`
+	PrimaryKey        []string           `json:"primaryKey"`
+	ForeignKeys       []FKInfo           `json:"foreignKeys"`
+	UniqueConstraints []UniqueConstraint `json:"uniqueConstraints"`
+	RowCount          int64              `json:"rowCount"`
 }
 
 type ColumnInfo struct {
@@ -19,6 +20,11 @@ type ColumnInfo struct {
 	IsPrimaryKey bool    `json:"isPrimaryKey"`
 	DefaultValue *string `json:"defaultValue"`
 	OrdinalPos   int     `json:"ordinalPosition"`
+}
+
+type UniqueConstraint struct {
+	ConstraintName string   `json:"constraintName"`
+	Columns        []string `json:"columns"`
 }
 
 type FKInfo struct {
