@@ -152,6 +152,33 @@ func (s *MigratorService) CancelMigration() {
 	}
 }
 
+func (s *MigratorService) ValidateData(mappings []entity.TableMapping) (*entity.ValidationResult, error) {
+	s.ensureMigrationService()
+	originSchema := s.connSvc.CachedOriginSchema()
+	if originSchema == nil {
+		return nil, errNoSchema()
+	}
+	targetSchema := s.connSvc.CachedTargetSchema()
+	return s.migrationSvc.ValidateData(s.ctx, mappings, originSchema, targetSchema)
+}
+
+func (s *MigratorService) ApplyValidationResolutions(
+	mappings []entity.TableMapping,
+	issues []entity.ValidationIssue,
+) []entity.TableMapping {
+	return application.ApplyValidationResolutions(mappings, issues)
+}
+
+func (s *MigratorService) ensureMigrationService() {
+	if s.migrationSvc == nil {
+		s.migrationSvc = application.NewMigrationService(
+			s.connSvc.OriginDB(),
+			s.connSvc.TargetDB(),
+			event.NewWailsEmitter(s.ctx),
+		)
+	}
+}
+
 func errNoMigrationService() error {
 	return &serviceError{"migration plan must be built before execution"}
 }
