@@ -69,6 +69,7 @@ func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPla
 	}
 	s.engine.SetTargetPKs(targetPKs)
 	s.engine.SetWrapInTransaction(config.WrapInTransaction)
+	s.engine.SetBatchSizes(config.FetchBatchSize, config.InsertBatchSize)
 
 	return s.engine.Execute(ctx, plan)
 }

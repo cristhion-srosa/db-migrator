@@ -30,6 +30,40 @@ const { config } = useConfig()
             class="toggle-input"
           />
         </label>
+
+        <div class="field-row">
+          <label class="field-info">
+            <span class="field-label">Fetch batch size</span>
+            <span class="field-desc">
+              Rows read from the origin database per round trip. Increasing
+              reduces network round trips but uses more memory. Decreasing uses
+              less memory but is slower.
+            </span>
+          </label>
+          <input
+            type="number"
+            v-model.number="config.fetchBatchSize"
+            class="field-input"
+            min="1"
+          />
+        </div>
+
+        <div class="field-row">
+          <label class="field-info">
+            <span class="field-label">Insert batch size</span>
+            <span class="field-desc">
+              Rows written to the target database per statement. Increasing is
+              faster but uses more memory and creates larger transactions.
+              Decreasing is safer for tables with large rows.
+            </span>
+          </label>
+          <input
+            type="number"
+            v-model.number="config.insertBatchSize"
+            class="field-input"
+            min="1"
+          />
+        </div>
       </div>
     </aside>
   </div>
@@ -128,5 +162,49 @@ const { config } = useConfig()
   cursor: pointer;
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+.field-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #313244;
+  margin-top: 12px;
+}
+
+.field-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  color: #cdd6f4;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.field-desc {
+  color: #a6adc8;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.field-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #45475a;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  font-size: 14px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.field-input:focus {
+  border-color: #89b4fa;
 }
 </style>

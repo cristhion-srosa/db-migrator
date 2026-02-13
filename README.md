@@ -84,13 +84,13 @@ db-migrator/
 - [x] Batch inserts with transaction wrapping
 - [x] Pre-migration data validation
 - [X] Add unity tests
-- [ ] Performance optmizations
+- [ ] Performance optimizations
 - [ ] Support multiple origins at the same time
 - [ ] Export/import migration config
 - [ ] Release `.app` and `.exe` versioning
 - [ ] Add a changelog
 - [ ] Add more configuration options
-- [ ] Add options to config insert and fetch batch sizes
+- [X] Add options to config insert and fetch batch sizes
 - [ ] Support more types of invalid data
 - [ ] More options to transform invalid data
 - [ ] Merge/create options for tables

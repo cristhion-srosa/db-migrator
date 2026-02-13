@@ -120,14 +120,18 @@ export namespace entity {
 	}
 	export class MigrationConfig {
 	    wrapInTransaction: boolean;
-	
+	    fetchBatchSize: number;
+	    insertBatchSize: number;
+
 	    static createFrom(source: any = {}) {
 	        return new MigrationConfig(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.wrapInTransaction = source["wrapInTransaction"];
+	        this.fetchBatchSize = source["fetchBatchSize"];
+	        this.insertBatchSize = source["insertBatchSize"];
 	    }
 	}
 	export class TableMapping {

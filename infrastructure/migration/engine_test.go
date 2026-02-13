@@ -286,7 +286,7 @@ func TestEngine_Cancel(t *testing.T) {
 
 func TestEngine_BatchAccumulation(t *testing.T) {
 	// Create enough rows to trigger multiple batch flushes
-	rowCount := insertBatchSize + 50
+	rowCount := defaultInsertBatchSize + 50
 	rows := make([]map[string]interface{}, rowCount)
 	for i := range rows {
 		rows[i] = map[string]interface{}{"id": int64(i), "name": fmt.Sprintf("user_%d", i)}
@@ -322,7 +322,7 @@ func TestEngine_BatchAccumulation(t *testing.T) {
 
 	// Should have 2 batch calls: one full batch + one partial
 	assert.Len(t, target.batchCalls, 2)
-	assert.Len(t, target.batchCalls[0].rows, insertBatchSize)
+	assert.Len(t, target.batchCalls[0].rows, defaultInsertBatchSize)
 	assert.Len(t, target.batchCalls[1].rows, 50)
 
 	// Total rows inserted

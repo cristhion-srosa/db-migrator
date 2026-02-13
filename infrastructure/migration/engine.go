@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	fetchBatchSize  = 10000
-	insertBatchSize = 500
+	defaultFetchBatchSize  = 10000
+	defaultInsertBatchSize = 500
 )
 
 type Engine struct {
@@ -36,6 +36,9 @@ type Engine struct {
 	sharedTargets map[string]bool
 	// Whether to wrap the entire migration in a single transaction
 	wrapInTransaction bool
+	// Configurable batch sizes
+	fetchBatchSize  int
+	insertBatchSize int
 }
 
 func NewEngine(
@@ -45,14 +48,16 @@ func NewEngine(
 	emitter port.EventEmitterPort,
 ) *Engine {
 	return &Engine{
-		origin:         origin,
-		target:         target,
-		tracker:        tracker,
-		emitter:        emitter,
-		originFKs:      make(map[string][]entity.FKInfo),
-		originPKs:      make(map[string][]string),
-		targetPKs:      make(map[string][]string),
-		originToTarget: make(map[string]string),
+		origin:          origin,
+		target:          target,
+		tracker:         tracker,
+		emitter:         emitter,
+		originFKs:       make(map[string][]entity.FKInfo),
+		originPKs:       make(map[string][]string),
+		targetPKs:       make(map[string][]string),
+		originToTarget:  make(map[string]string),
+		fetchBatchSize:  defaultFetchBatchSize,
+		insertBatchSize: defaultInsertBatchSize,
 	}
 }
 
@@ -146,6 +151,15 @@ func (e *Engine) SetTargetPKs(pks map[string][]string) {
 
 func (e *Engine) SetWrapInTransaction(wrap bool) {
 	e.wrapInTransaction = wrap
+}
+
+func (e *Engine) SetBatchSizes(fetch, insert int) {
+	if fetch > 0 {
+		e.fetchBatchSize = fetch
+	}
+	if insert > 0 {
+		e.insertBatchSize = insert
+	}
 }
 
 // pendingRow holds a transformed row waiting to be inserted in a batch.
@@ -260,7 +274,7 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 			return err
 		}
 
-		fetchedRows, err := e.origin.FetchRows(ctx, mapping.OriginTable, originColumns, pkColumns, offset, fetchBatchSize)
+		fetchedRows, err := e.origin.FetchRows(ctx, mapping.OriginTable, originColumns, pkColumns, offset, e.fetchBatchSize)
 		if err != nil {
 			e.log("error", mapping.OriginTable, totalProcessed, fmt.Sprintf("Failed to fetch rows: %v", err))
 			return err
@@ -346,14 +360,14 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 
 			pending = append(pending, pendingRow{originPK: originPK, values: values})
 
-			if len(pending) >= insertBatchSize {
+			if len(pending) >= e.insertBatchSize {
 				if err := flushBatch(); err != nil {
 					return err
 				}
 			}
 		}
 
-		offset += fetchBatchSize
+		offset += e.fetchBatchSize
 	}
 
 	// Flush remaining rows
