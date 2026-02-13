@@ -42,6 +42,27 @@ func (m *mockDB) InsertRow(ctx context.Context, table string, values map[string]
 	m.insertPK++
 	return m.insertPK, nil
 }
+func (m *mockDB) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]int64, error) {
+	if m.insertErr != nil {
+		return nil, m.insertErr
+	}
+	for _, row := range rows {
+		rowMap := make(map[string]interface{}, len(columns))
+		for i, col := range columns {
+			rowMap[col] = row[i]
+		}
+		m.inserts = append(m.inserts, rowMap)
+	}
+	var pks []int64
+	if pkColumn != "" && !skipDuplicates {
+		pks = make([]int64, len(rows))
+		for i := range rows {
+			m.insertPK++
+			pks[i] = m.insertPK
+		}
+	}
+	return pks, nil
+}
 func (m *mockDB) GetRowCount(ctx context.Context, table string) (int64, error) {
 	return int64(len(m.rows)), nil
 }

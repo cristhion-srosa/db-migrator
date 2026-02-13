@@ -246,6 +246,66 @@ func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[s
 	return 0, nil
 }
 
+func (a *MySQLAdapter) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]int64, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var sb strings.Builder
+	if skipDuplicates {
+		sb.WriteString("INSERT IGNORE INTO ")
+	} else {
+		sb.WriteString("INSERT INTO ")
+	}
+	sb.WriteString("`" + table + "` (")
+	for i, col := range columns {
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		sb.WriteString("`" + col + "`")
+	}
+	sb.WriteString(") VALUES ")
+
+	placeholder := "(" + strings.TrimSuffix(strings.Repeat("?,", len(columns)), ",") + ")"
+	allArgs := make([]interface{}, 0, len(columns)*len(rows))
+	for i, row := range rows {
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		sb.WriteString(placeholder)
+		allArgs = append(allArgs, row...)
+	}
+
+	result, err := tx.ExecContext(ctx, sb.String(), allArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("batch insert into %s: %w", table, err)
+	}
+
+	var pks []int64
+	if pkColumn != "" && !skipDuplicates {
+		firstID, err := result.LastInsertId()
+		if err != nil {
+			return nil, fmt.Errorf("get last insert id: %w", err)
+		}
+		affected, _ := result.RowsAffected()
+		pks = make([]int64, affected)
+		for i := range pks {
+			pks[i] = firstID + int64(i)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit batch insert: %w", err)
+	}
+	return pks, nil
+}
+
 func (a *MySQLAdapter) GetRowCount(ctx context.Context, table string) (int64, error) {
 	var count int64
 	err := a.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM `%s`", table)).Scan(&count)

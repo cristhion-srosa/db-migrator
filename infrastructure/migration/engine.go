@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -12,7 +13,10 @@ import (
 	"db-migrator/domain/rule"
 )
 
-const batchSize = 10000
+const (
+	fetchBatchSize  = 10000
+	insertBatchSize = 500
+)
 
 type Engine struct {
 	origin   port.DatabasePort
@@ -109,6 +113,12 @@ func (e *Engine) SetTargetPKs(pks map[string][]string) {
 	e.targetPKs = pks
 }
 
+// pendingRow holds a transformed row waiting to be inserted in a batch.
+type pendingRow struct {
+	originPK interface{}
+	values   []interface{}
+}
+
 func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, plan entity.MigrationPlan) error {
 	mapping := step.TableMapping
 
@@ -127,28 +137,108 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 	// Resolve target PK column for RETURNING clause
 	targetPKColumn := e.resolveTargetPKColumn(mapping)
 
+	// These are constant for the entire step
+	needsNewPK := !step.IsLargest || e.sharedTargets[mapping.TargetTable]
+	returnPKCol := ""
+	if needsNewPK && targetPKColumn != "" {
+		returnPKCol = targetPKColumn
+	}
+
+	// Pre-build FK lookup map: targetColumn -> referencedTable
+	fkLookup := e.buildFKLookup(mapping)
+
+	// When skipDuplicates AND needsNewPK, we can't reliably correlate
+	// returned PKs to input rows, so fall back to row-by-row insertion.
+	useRowByRow := mapping.SkipDuplicateErrors && needsNewPK && returnPKCol != ""
+
 	var totalProcessed int64
 	offset := 0
+
+	// Determine target columns from the mapping (sorted for deterministic order).
+	// Exclude the PK column if we're auto-generating it.
+	targetColumns := make([]string, 0, len(mapping.ColumnMappings))
+	for _, cm := range mapping.ColumnMappings {
+		if returnPKCol != "" && cm.TargetColumn == returnPKCol {
+			continue
+		}
+		targetColumns = append(targetColumns, cm.TargetColumn)
+	}
+	sort.Strings(targetColumns)
+
+	var pending []pendingRow
+
+	flushBatch := func() error {
+		if len(pending) == 0 {
+			return nil
+		}
+
+		rows := make([][]interface{}, len(pending))
+		originPKs := make([]interface{}, len(pending))
+		for i, p := range pending {
+			rows[i] = p.values
+			originPKs[i] = p.originPK
+		}
+
+		generatedPKs, err := e.target.InsertBatch(
+			ctx, mapping.TargetTable, targetColumns, rows,
+			returnPKCol, mapping.SkipDuplicateErrors,
+		)
+		if err != nil {
+			e.log("error", mapping.OriginTable, totalProcessed,
+				fmt.Sprintf("Batch insert failed: %v", err))
+			return fmt.Errorf("batch insert into %s at row %d: %w",
+				mapping.TargetTable, totalProcessed, err)
+		}
+
+		// Record ID mappings
+		if needsNewPK && returnPKCol != "" && len(generatedPKs) > 0 {
+			for i, pk := range generatedPKs {
+				if i < len(originPKs) && originPKs[i] != nil {
+					e.tracker.Record(mapping.OriginTable, originPKs[i], pk)
+				}
+			}
+		} else if !needsNewPK {
+			for _, p := range pending {
+				if p.originPK != nil {
+					if pkInt, ok := toInt64(p.originPK); ok {
+						e.tracker.Record(mapping.OriginTable, p.originPK, pkInt)
+					}
+				}
+			}
+		}
+
+		e.emitter.Emit("migration:progress", entity.MigrationProgress{
+			CurrentTable:  mapping.OriginTable,
+			CurrentStep:   step.Order,
+			TotalSteps:    len(plan.Steps),
+			RowsProcessed: totalProcessed,
+			TotalRows:     step.OriginRowCount,
+			Status:        "running",
+		})
+
+		pending = pending[:0]
+		return nil
+	}
 
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		rows, err := e.origin.FetchRows(ctx, mapping.OriginTable, originColumns, pkColumns, offset, batchSize)
+		fetchedRows, err := e.origin.FetchRows(ctx, mapping.OriginTable, originColumns, pkColumns, offset, fetchBatchSize)
 		if err != nil {
 			e.log("error", mapping.OriginTable, totalProcessed, fmt.Sprintf("Failed to fetch rows: %v", err))
 			return err
 		}
 
-		if len(rows) == 0 {
+		if len(fetchedRows) == 0 {
 			break
 		}
 
-		for _, row := range rows {
+		for _, row := range fetchedRows {
 			totalProcessed++
 
-			targetRow, err := e.transformRow(row, mapping, step.IsLargest)
+			targetRow, err := e.transformRow(row, mapping, fkLookup)
 			if err != nil {
 				rowJSON, _ := json.Marshal(row)
 				e.log("error", mapping.OriginTable, totalProcessed,
@@ -170,64 +260,70 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 				continue
 			}
 
-			// Extract origin PK value for ID tracking
 			originPK := e.extractPK(row, mapping)
 
-			// Determine whether to auto-generate PK:
-			// - Non-largest tables always need new IDs
-			// - Shared targets (multiple origins → same target) always need new IDs
-			needsNewPK := !step.IsLargest || e.sharedTargets[mapping.TargetTable]
-			returnPKCol := ""
-			if needsNewPK && targetPKColumn != "" {
-				returnPKCol = targetPKColumn
-				delete(targetRow, targetPKColumn)
-			}
-			newPK, err := e.target.InsertRow(ctx, mapping.TargetTable, targetRow, returnPKCol)
-			if err != nil {
-				if mapping.SkipDuplicateErrors && isDuplicateKeyError(err) {
-					e.log("warn", mapping.OriginTable, totalProcessed,
-						fmt.Sprintf("Skipped duplicate row: %v", err))
-					continue
+			if useRowByRow {
+				// Fallback: row-by-row when skipDuplicates + needsNewPK
+				if returnPKCol != "" {
+					delete(targetRow, returnPKCol)
 				}
-				rowJSON, _ := json.Marshal(row)
-				e.log("error", mapping.OriginTable, totalProcessed,
-					fmt.Sprintf("Insert failed: %v", err))
-				e.emitter.Emit("migration:log", entity.LogEntry{
-					Timestamp: time.Now(),
-					Level:     "error",
-					Table:     mapping.OriginTable,
-					Row:       totalProcessed,
-					Message:   fmt.Sprintf("Insert failed: %v", err),
-					Data:      string(rowJSON),
-				})
-				return fmt.Errorf("row %d in %s: %w", totalProcessed, mapping.OriginTable, err)
-			}
-
-			// Track ID mapping (old PK → new PK)
-			if originPK != nil {
-				if needsNewPK {
-					e.tracker.Record(mapping.OriginTable, originPK, newPK)
-				} else {
-					// Single-origin largest table keeps its IDs
-					if pkInt, ok := toInt64(originPK); ok {
-						e.tracker.Record(mapping.OriginTable, originPK, pkInt)
+				newPK, err := e.target.InsertRow(ctx, mapping.TargetTable, targetRow, returnPKCol)
+				if err != nil {
+					if mapping.SkipDuplicateErrors && isDuplicateKeyError(err) {
+						e.log("warn", mapping.OriginTable, totalProcessed,
+							fmt.Sprintf("Skipped duplicate row: %v", err))
+						continue
 					}
+					rowJSON, _ := json.Marshal(row)
+					e.log("error", mapping.OriginTable, totalProcessed,
+						fmt.Sprintf("Insert failed: %v", err))
+					e.emitter.Emit("migration:log", entity.LogEntry{
+						Timestamp: time.Now(),
+						Level:     "error",
+						Table:     mapping.OriginTable,
+						Row:       totalProcessed,
+						Message:   fmt.Sprintf("Insert failed: %v", err),
+						Data:      string(rowJSON),
+					})
+					return fmt.Errorf("row %d in %s: %w", totalProcessed, mapping.OriginTable, err)
 				}
+				if originPK != nil {
+					e.tracker.Record(mapping.OriginTable, originPK, newPK)
+				}
+				if totalProcessed%100 == 0 {
+					e.emitter.Emit("migration:progress", entity.MigrationProgress{
+						CurrentTable:  mapping.OriginTable,
+						CurrentStep:   step.Order,
+						TotalSteps:    len(plan.Steps),
+						RowsProcessed: totalProcessed,
+						TotalRows:     step.OriginRowCount,
+						Status:        "running",
+					})
+				}
+				continue
 			}
 
-			if totalProcessed%100 == 0 {
-				e.emitter.Emit("migration:progress", entity.MigrationProgress{
-					CurrentTable:  mapping.OriginTable,
-					CurrentStep:   step.Order,
-					TotalSteps:    len(plan.Steps),
-					RowsProcessed: totalProcessed,
-					TotalRows:     step.OriginRowCount,
-					Status:        "running",
-				})
+			// Batch path: convert map to ordered slice matching targetColumns
+			values := make([]interface{}, len(targetColumns))
+			for i, col := range targetColumns {
+				values[i] = targetRow[col]
+			}
+
+			pending = append(pending, pendingRow{originPK: originPK, values: values})
+
+			if len(pending) >= insertBatchSize {
+				if err := flushBatch(); err != nil {
+					return err
+				}
 			}
 		}
 
-		offset += batchSize
+		offset += fetchBatchSize
+	}
+
+	// Flush remaining rows
+	if err := flushBatch(); err != nil {
+		return err
 	}
 
 	e.log("info", mapping.OriginTable, 0, fmt.Sprintf(
@@ -237,7 +333,27 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 	return nil
 }
 
-func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMapping, isLargest bool) (map[string]interface{}, error) {
+// buildFKLookup creates a map from target column name to the origin table
+// that the FK references, eliminating the nested loop in rewriteFKs.
+func (e *Engine) buildFKLookup(mapping entity.TableMapping) map[string]string {
+	fks := e.originFKs[mapping.OriginTable]
+	if len(fks) == 0 {
+		return nil
+	}
+
+	lookup := make(map[string]string, len(fks))
+	for _, fk := range fks {
+		for _, cm := range mapping.ColumnMappings {
+			if cm.OriginColumn == fk.ColumnName {
+				lookup[cm.TargetColumn] = fk.ReferencedTable
+				break
+			}
+		}
+	}
+	return lookup
+}
+
+func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMapping, fkLookup map[string]string) (map[string]interface{}, error) {
 	targetRow := make(map[string]interface{}, len(mapping.ColumnMappings))
 
 	for _, cm := range mapping.ColumnMappings {
@@ -256,32 +372,17 @@ func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMa
 	}
 
 	// Rewrite FK values using the ID tracker
-	e.rewriteFKs(targetRow, mapping)
-
-	return targetRow, nil
-}
-
-// Resolves FK references by looking up the original FK value in the
-// ID tracker and replacing it with the new target ID.
-func (e *Engine) rewriteFKs(targetRow map[string]interface{}, mapping entity.TableMapping) {
-	fks := e.originFKs[mapping.OriginTable]
-	for _, fk := range fks {
-		// Find the target column that this FK maps to
-		for _, cm := range mapping.ColumnMappings {
-			if cm.OriginColumn == fk.ColumnName {
-				fkVal := targetRow[cm.TargetColumn]
-				if fkVal == nil {
-					continue
-				}
-
-				newID, ok := e.tracker.Lookup(fk.ReferencedTable, fkVal)
-				if ok {
-					targetRow[cm.TargetColumn] = newID
-				}
-				break
-			}
+	for targetCol, refTable := range fkLookup {
+		fkVal := targetRow[targetCol]
+		if fkVal == nil {
+			continue
+		}
+		if newID, ok := e.tracker.Lookup(refTable, fkVal); ok {
+			targetRow[targetCol] = newID
 		}
 	}
+
+	return targetRow, nil
 }
 
 func (e *Engine) extractPK(row map[string]interface{}, mapping entity.TableMapping) interface{} {

@@ -14,10 +14,16 @@ import (
 // Mock implementations for testing
 
 type mockDatabasePort struct {
-	rows        []map[string]interface{}
-	insertedPK  int64
-	insertErr   error
+	rows       []map[string]interface{}
+	insertedPK int64
+	insertErr  error
+	// Row-by-row insert tracking
 	insertCalls []map[string]interface{}
+	// Batch insert tracking
+	batchCalls []struct {
+		columns []string
+		rows    [][]interface{}
+	}
 }
 
 func (m *mockDatabasePort) Connect(ctx context.Context, cfg entity.ConnectionConfig) error {
@@ -44,6 +50,35 @@ func (m *mockDatabasePort) InsertRow(ctx context.Context, table string, values m
 	m.insertCalls = append(m.insertCalls, values)
 	m.insertedPK++
 	return m.insertedPK, nil
+}
+func (m *mockDatabasePort) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]int64, error) {
+	if m.insertErr != nil {
+		return nil, m.insertErr
+	}
+	m.batchCalls = append(m.batchCalls, struct {
+		columns []string
+		rows    [][]interface{}
+	}{columns, rows})
+
+	// Also track as insertCalls for backward-compatible assertions
+	for _, row := range rows {
+		rowMap := make(map[string]interface{}, len(columns))
+		for i, col := range columns {
+			rowMap[col] = row[i]
+		}
+		m.insertCalls = append(m.insertCalls, rowMap)
+	}
+
+	// Generate sequential PKs if pkColumn is requested
+	var pks []int64
+	if pkColumn != "" && !skipDuplicates {
+		pks = make([]int64, len(rows))
+		for i := range rows {
+			m.insertedPK++
+			pks[i] = m.insertedPK
+		}
+	}
+	return pks, nil
 }
 func (m *mockDatabasePort) GetRowCount(ctx context.Context, table string) (int64, error) {
 	return int64(len(m.rows)), nil
@@ -192,7 +227,7 @@ func TestEngine_HaltsOnInsertError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "duplicate key violation")
 
-	// Only one insert attempted (halted on first error)
+	// No rows inserted (batch failed)
 	assert.Empty(t, target.insertCalls)
 
 	// Verify error was logged
@@ -244,4 +279,49 @@ func TestEngine_Cancel(t *testing.T) {
 
 	err := engine.Execute(ctx, plan)
 	require.Error(t, err)
+}
+
+func TestEngine_BatchAccumulation(t *testing.T) {
+	// Create enough rows to trigger multiple batch flushes
+	rowCount := insertBatchSize + 50
+	rows := make([]map[string]interface{}, rowCount)
+	for i := range rows {
+		rows[i] = map[string]interface{}{"id": int64(i), "name": fmt.Sprintf("user_%d", i)}
+	}
+
+	origin := &mockDatabasePort{rows: rows}
+	target := &mockDatabasePort{}
+	tracker := NewIDTracker()
+	emitter := &mockEmitter{}
+
+	engine := NewEngine(origin, target, tracker, emitter)
+
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{
+			{
+				Order: 1,
+				TableMapping: entity.TableMapping{
+					ID:          "1",
+					OriginTable: "users",
+					TargetTable: "t_users",
+					ColumnMappings: []entity.ColumnMapping{
+						{OriginColumn: "id", TargetColumn: "id"},
+						{OriginColumn: "name", TargetColumn: "name"},
+					},
+				},
+				OriginRowCount: int64(rowCount),
+			},
+		},
+	}
+
+	err := engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+
+	// Should have 2 batch calls: one full batch + one partial
+	assert.Len(t, target.batchCalls, 2)
+	assert.Len(t, target.batchCalls[0].rows, insertBatchSize)
+	assert.Len(t, target.batchCalls[1].rows, 50)
+
+	// Total rows inserted
+	assert.Len(t, target.insertCalls, rowCount)
 }

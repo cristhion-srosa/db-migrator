@@ -283,6 +283,86 @@ func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values ma
 	return 0, nil
 }
 
+func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]int64, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf(`INSERT INTO "%s" (`, table))
+	for i, col := range columns {
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		sb.WriteString(`"` + col + `"`)
+	}
+	sb.WriteString(") VALUES ")
+
+	paramIdx := 1
+	allArgs := make([]interface{}, 0, len(columns)*len(rows))
+	for i, row := range rows {
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		sb.WriteString("(")
+		for j := range columns {
+			if j > 0 {
+				sb.WriteString(", ")
+			}
+			sb.WriteString(fmt.Sprintf("$%d", paramIdx))
+			paramIdx++
+			allArgs = append(allArgs, row[j])
+		}
+		sb.WriteString(")")
+	}
+
+	if skipDuplicates {
+		sb.WriteString(" ON CONFLICT DO NOTHING")
+	}
+
+	if pkColumn != "" && !skipDuplicates {
+		sb.WriteString(fmt.Sprintf(` RETURNING "%s"`, pkColumn))
+		queryRows, err := tx.QueryContext(ctx, sb.String(), allArgs...)
+		if err != nil {
+			return nil, fmt.Errorf("batch insert into %s: %w", table, err)
+		}
+		defer queryRows.Close()
+
+		var pks []int64
+		for queryRows.Next() {
+			var pk int64
+			if err := queryRows.Scan(&pk); err != nil {
+				return nil, fmt.Errorf("scan returned pk: %w", err)
+			}
+			pks = append(pks, pk)
+		}
+		if err := queryRows.Err(); err != nil {
+			return nil, fmt.Errorf("iterating returned pks: %w", err)
+		}
+
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit batch insert: %w", err)
+		}
+		return pks, nil
+	}
+
+	_, err = tx.ExecContext(ctx, sb.String(), allArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("batch insert into %s: %w", table, err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit batch insert: %w", err)
+	}
+	return nil, nil
+}
+
 func (a *PostgresAdapter) GetRowCount(ctx context.Context, table string) (int64, error) {
 	var count int64
 	err := a.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM "%s"`, table)).Scan(&count)
