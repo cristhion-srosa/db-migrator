@@ -96,6 +96,8 @@ db-migrator/
 - [ ] Merge/create options for tables
 - [ ] Option to keep or recreate origin IDs
 - [ ] Option to truncate target DB before migration
+- [X] Light mode
+- [ ] More language options
 
 ## License
 

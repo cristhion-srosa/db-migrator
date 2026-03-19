@@ -86,7 +86,7 @@ function onSubmit() {
 
 <style scoped>
 .connection-form {
-  background: #1e1e2e;
+  background: var(--color-bg-crust);
   border-radius: 8px;
   padding: 20px;
   min-width: 300px;
@@ -94,7 +94,7 @@ function onSubmit() {
 
 h3 {
   margin: 0 0 12px 0;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
 }
 
 .status-badge {
@@ -103,13 +103,13 @@ h3 {
   border-radius: 12px;
   font-size: 12px;
   margin-bottom: 16px;
-  background: #45475a;
-  color: #bac2de;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-overlay);
 }
 
 .status-badge.connected {
-  background: #a6e3a1;
-  color: #1e1e2e;
+  background: var(--color-accent-green);
+  color: var(--color-on-accent);
 }
 
 .form-group {
@@ -119,7 +119,7 @@ h3 {
 .form-group label {
   display: block;
   font-size: 13px;
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   margin-bottom: 4px;
 }
 
@@ -127,10 +127,10 @@ h3 {
 .form-group select {
   width: 100%;
   padding: 8px 12px;
-  background: #313244;
-  border: 1px solid #45475a;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 6px;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 14px;
   box-sizing: border-box;
 }
@@ -138,11 +138,11 @@ h3 {
 .form-group input:focus,
 .form-group select:focus {
   outline: none;
-  border-color: #89b4fa;
+  border-color: var(--color-accent-blue);
 }
 
 .error-message {
-  color: #f38ba8;
+  color: var(--color-accent-red);
   font-size: 13px;
   margin-bottom: 12px;
   padding: 8px;
@@ -153,8 +153,8 @@ h3 {
 .btn-connect {
   width: 100%;
   padding: 10px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 6px;
   font-size: 14px;
@@ -163,7 +163,7 @@ h3 {
 }
 
 .btn-connect:hover:not(:disabled) {
-  background: #74c7ec;
+  background: var(--color-accent-blue-hover);
 }
 
 .btn-connect:disabled {

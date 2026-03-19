@@ -28,7 +28,7 @@ const percentage = computed(() => {
 
 <style scoped>
 .progress-container {
-  background: #1e1e2e;
+  background: var(--color-bg-crust);
   border-radius: 8px;
   padding: 16px;
 }
@@ -40,23 +40,23 @@ const percentage = computed(() => {
 }
 
 .table-name {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 
 .step-info {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 13px;
 }
 
 .row-info {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 13px;
 }
 
 .progress-bar {
   height: 8px;
-  background: #313244;
+  background: var(--color-bg-surface-0);
   border-radius: 4px;
   overflow: hidden;
   margin-bottom: 4px;
@@ -64,13 +64,13 @@ const percentage = computed(() => {
 
 .progress-fill {
   height: 100%;
-  background: #89b4fa;
+  background: var(--color-accent-blue);
   border-radius: 4px;
   transition: width 0.3s ease;
 }
 
 .percentage {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
   font-size: 13px;
   font-weight: 600;
 }

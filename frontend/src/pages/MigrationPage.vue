@@ -172,17 +172,17 @@ buildPlan()
 }
 
 h2 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0 0 24px 0;
 }
 
 h3 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0 0 12px 0;
 }
 
 .plan-summary {
-  background: #1e1e2e;
+  background: var(--color-bg-crust);
   border-radius: 8px;
   padding: 16px;
   margin-bottom: 16px;
@@ -193,31 +193,31 @@ h3 {
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
-  background: #313244;
+  background: var(--color-bg-surface-0);
   border-radius: 4px;
   margin-bottom: 4px;
 }
 
 .step-order {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
   font-weight: 700;
   min-width: 30px;
 }
 
 .step-tables {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   flex: 1;
 }
 
 .step-rows {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 13px;
 }
 
 .largest-badge {
   padding: 2px 8px;
-  background: #f9e2af;
-  color: #1e1e2e;
+  background: var(--color-accent-yellow);
+  color: var(--color-on-accent);
   border-radius: 10px;
   font-size: 11px;
   font-weight: 600;
@@ -229,8 +229,8 @@ h3 {
 
 .btn-start {
   padding: 14px 40px;
-  background: #a6e3a1;
-  color: #1e1e2e;
+  background: var(--color-accent-green);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 18px;
@@ -240,13 +240,13 @@ h3 {
 }
 
 .btn-start:hover {
-  background: #94e2d5;
+  background: var(--color-accent-teal);
 }
 
 .btn-cancel {
   padding: 14px 40px;
-  background: #f38ba8;
-  color: #1e1e2e;
+  background: var(--color-accent-red);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 18px;
@@ -258,7 +258,7 @@ h3 {
 .status-complete {
   padding: 14px;
   background: rgba(166, 227, 161, 0.1);
-  color: #a6e3a1;
+  color: var(--color-accent-green);
   border-radius: 8px;
   text-align: center;
   font-weight: 600;
@@ -267,7 +267,7 @@ h3 {
 
 .status-error {
   padding: 14px;
-  color: #f38ba8;
+  color: var(--color-accent-red);
   text-align: center;
   font-weight: 600;
   font-size: 16px;
@@ -289,8 +289,8 @@ h3 {
 .btn-retry {
   flex: 1;
   padding: 12px 24px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -299,14 +299,14 @@ h3 {
 }
 
 .btn-retry:hover {
-  background: #74c7ec;
+  background: var(--color-accent-blue-hover);
 }
 
 .btn-go-back {
   flex: 1;
   padding: 12px 24px;
-  background: #f9e2af;
-  color: #1e1e2e;
+  background: var(--color-accent-yellow);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -315,14 +315,14 @@ h3 {
 }
 
 .btn-go-back:hover {
-  background: #f5c2e7;
+  background: var(--color-accent-pink);
 }
 
 .btn-exit {
   flex: 1;
   padding: 12px 24px;
-  background: #45475a;
-  color: #cdd6f4;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -331,7 +331,7 @@ h3 {
 }
 
 .btn-exit:hover {
-  background: #585b70;
+  background: var(--color-bg-surface-2);
 }
 
 .validation-errors {
@@ -341,12 +341,12 @@ h3 {
 }
 
 .validation-errors h4 {
-  color: #f38ba8;
+  color: var(--color-accent-red);
   margin: 0 0 8px 0;
 }
 
 .validation-errors ul {
-  color: #f38ba8;
+  color: var(--color-accent-red);
   margin: 0;
   padding-left: 20px;
 }
@@ -356,7 +356,7 @@ h3 {
 }
 
 .build-error {
-  color: #f38ba8;
+  color: var(--color-accent-red);
   background: rgba(243, 139, 168, 0.1);
   border-radius: 8px;
   padding: 16px;
@@ -368,8 +368,8 @@ h3 {
 
 .btn-back {
   padding: 12px 32px;
-  background: #45475a;
-  color: #cdd6f4;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
   border: none;
   border-radius: 8px;
   font-size: 16px;

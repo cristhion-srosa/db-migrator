@@ -139,17 +139,17 @@ function onKeydown(e: KeyboardEvent) {
 .autocomplete-select input {
   width: 100%;
   padding: 8px 12px;
-  background: #313244;
-  border: 1px solid #45475a;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 6px;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 14px;
   box-sizing: border-box;
 }
 
 .autocomplete-select input:focus {
   outline: none;
-  border-color: #89b4fa;
+  border-color: var(--color-accent-blue);
 }
 
 .autocomplete-select input:disabled {
@@ -164,8 +164,8 @@ function onKeydown(e: KeyboardEvent) {
   right: 0;
   max-height: 200px;
   overflow-y: auto;
-  background: #313244;
-  border: 1px solid #45475a;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-subtle);
   border-top: none;
   border-radius: 0 0 6px 6px;
   z-index: 100;
@@ -180,23 +180,23 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 .option.highlighted {
-  background: #45475a;
+  background: var(--color-bg-surface-1);
 }
 
 .option-label {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 14px;
 }
 
 .option-detail {
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-size: 12px;
   margin-left: 8px;
 }
 
 .no-results {
   padding: 8px 12px;
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-style: italic;
   font-size: 13px;
 }

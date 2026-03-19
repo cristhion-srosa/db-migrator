@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useConfig } from '../composables/useConfig'
+import { useTheme } from '../composables/useTheme'
 
 const emit = defineEmits<{ close: [] }>()
 const { config } = useConfig()
+const { theme, toggleTheme } = useTheme()
 </script>
 
 <template>
@@ -14,6 +16,23 @@ const { config } = useConfig()
       </div>
 
       <div class="panel-body">
+        <label class="toggle-row">
+          <span class="toggle-info">
+            <span class="toggle-label">Light mode</span>
+            <span class="toggle-desc">
+              Switch between dark and light color themes.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            :checked="theme === 'light'"
+            @change="toggleTheme()"
+            class="toggle-input"
+          />
+        </label>
+
+        <div class="separator"></div>
+
         <label class="toggle-row">
           <span class="toggle-info">
             <span class="toggle-label">Wrap migration in transaction</span>
@@ -81,8 +100,8 @@ const { config } = useConfig()
 
 .panel {
   width: 380px;
-  background: #1e1e2e;
-  border-left: 1px solid #313244;
+  background: var(--color-bg-crust);
+  border-left: 1px solid var(--color-bg-surface-0);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -93,19 +112,19 @@ const { config } = useConfig()
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid #313244;
+  border-bottom: 1px solid var(--color-bg-surface-0);
 }
 
 .panel-header h3 {
   margin: 0;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 18px;
 }
 
 .btn-close {
   background: none;
   border: none;
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-size: 24px;
   cursor: pointer;
   padding: 0 4px;
@@ -113,13 +132,19 @@ const { config } = useConfig()
 }
 
 .btn-close:hover {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
 }
 
 .panel-body {
   padding: 20px;
   overflow-y: auto;
   flex: 1;
+}
+
+.separator {
+  height: 1px;
+  background: var(--color-bg-surface-0);
+  margin: 12px 0;
 }
 
 .toggle-row {
@@ -129,11 +154,11 @@ const { config } = useConfig()
   cursor: pointer;
   padding: 12px;
   border-radius: 8px;
-  background: #313244;
+  background: var(--color-bg-surface-0);
 }
 
 .toggle-row:hover {
-  background: #45475a;
+  background: var(--color-bg-surface-1);
 }
 
 .toggle-info {
@@ -144,13 +169,13 @@ const { config } = useConfig()
 }
 
 .toggle-label {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-weight: 600;
   font-size: 14px;
 }
 
 .toggle-desc {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -158,7 +183,7 @@ const { config } = useConfig()
 .toggle-input {
   width: 18px;
   height: 18px;
-  accent-color: #89b4fa;
+  accent-color: var(--color-accent-blue);
   cursor: pointer;
   flex-shrink: 0;
   margin-top: 2px;
@@ -170,7 +195,7 @@ const { config } = useConfig()
   gap: 8px;
   padding: 12px;
   border-radius: 8px;
-  background: #313244;
+  background: var(--color-bg-surface-0);
   margin-top: 12px;
 }
 
@@ -181,13 +206,13 @@ const { config } = useConfig()
 }
 
 .field-label {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-weight: 600;
   font-size: 14px;
 }
 
 .field-desc {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -196,15 +221,15 @@ const { config } = useConfig()
   width: 100%;
   padding: 8px 10px;
   border-radius: 6px;
-  border: 1px solid #45475a;
-  background: #1e1e2e;
-  color: #cdd6f4;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-input);
+  color: var(--color-text-primary);
   font-size: 14px;
   outline: none;
   box-sizing: border-box;
 }
 
 .field-input:focus {
-  border-color: #89b4fa;
+  border-color: var(--color-accent-blue);
 }
 </style>

@@ -148,34 +148,34 @@ const conflicts = computed(() => {
 }
 
 .col-label {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-weight: 500;
   font-size: 14px;
 }
 
 .col-label .type {
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-weight: normal;
   font-size: 12px;
 }
 
 .arrow {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
 }
 
 .btn-suggest {
   margin-left: auto;
   padding: 6px 14px;
-  background: #45475a;
-  color: #cdd6f4;
-  border: 1px solid #585b70;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
 }
 
 .btn-suggest:hover {
-  background: #585b70;
+  background: var(--color-bg-surface-2);
 }
 
 .rule-row {
@@ -184,16 +184,16 @@ const conflicts = computed(() => {
   gap: 8px;
   margin-bottom: 6px;
   padding: 8px;
-  background: #45475a;
+  background: var(--color-bg-surface-1);
   border-radius: 4px;
 }
 
 .rule-row select {
   padding: 6px 8px;
-  background: #585b70;
-  border: 1px solid #6c7086;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 4px;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 13px;
   min-width: 120px;
 }
@@ -201,24 +201,24 @@ const conflicts = computed(() => {
 .value-input {
   flex: 1;
   padding: 6px 8px;
-  background: #585b70;
-  border: 1px solid #6c7086;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 4px;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 13px;
 }
 
 .default-label {
   flex: 1;
   padding: 6px 8px;
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-style: italic;
 }
 
 .auto-label {
   flex: 1;
   padding: 6px 8px;
-  color: #a6e3a1;
+  color: var(--color-accent-green);
   font-style: italic;
   font-size: 13px;
 }
@@ -227,8 +227,8 @@ const conflicts = computed(() => {
   width: 28px;
   height: 28px;
   background: transparent;
-  color: #f38ba8;
-  border: 1px solid #f38ba8;
+  color: var(--color-accent-red);
+  border: 1px solid var(--color-accent-red);
   border-radius: 4px;
   cursor: pointer;
   font-size: 14px;
@@ -246,7 +246,7 @@ const conflicts = computed(() => {
 }
 
 .conflict-msg {
-  color: #f38ba8;
+  color: var(--color-accent-red);
   font-size: 12px;
   padding: 4px 8px;
   background: rgba(243, 139, 168, 0.1);
@@ -265,15 +265,15 @@ const conflicts = computed(() => {
 }
 
 .target-value-group .value-input.is-null {
-  color: #f9e2af;
+  color: var(--color-accent-yellow);
   font-style: italic;
 }
 
 .btn-null {
   padding: 6px 10px;
-  background: #585b70;
-  color: #6c7086;
-  border: 1px solid #6c7086;
+  background: var(--color-bg-input);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 4px;
   font-size: 11px;
   font-weight: 600;
@@ -282,20 +282,20 @@ const conflicts = computed(() => {
 }
 
 .btn-null.active {
-  background: #f9e2af;
-  color: #1e1e2e;
-  border-color: #f9e2af;
+  background: var(--color-accent-yellow);
+  color: var(--color-on-accent);
+  border-color: var(--color-accent-yellow);
 }
 
 .btn-null:hover:not(.active) {
-  background: #6c7086;
+  background: var(--color-text-tertiary);
 }
 
 .btn-add-rule {
   padding: 6px 14px;
   background: transparent;
-  color: #89b4fa;
-  border: 1px dashed #585b70;
+  color: var(--color-accent-blue);
+  border: 1px dashed var(--color-border-subtle);
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
@@ -304,6 +304,6 @@ const conflicts = computed(() => {
 
 .btn-add-rule:hover {
   background: rgba(137, 180, 250, 0.1);
-  border-color: #89b4fa;
+  border-color: var(--color-accent-blue);
 }
 </style>

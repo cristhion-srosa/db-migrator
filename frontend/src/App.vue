@@ -8,6 +8,7 @@ import MigrationPage from './pages/MigrationPage.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import { useMigration } from './composables/useMigration'
 import { useConfig } from './composables/useConfig'
+import './composables/useTheme'
 
 const currentStep = ref(1)
 const showSettings = ref(false)
@@ -65,6 +66,58 @@ const stepNames = ['Connect', 'Tables', 'Columns', 'Review', 'Migrate']
 </template>
 
 <style>
+:root {
+  --color-bg-base: #181825;
+  --color-bg-mantle: #11111b;
+  --color-bg-crust: #1e1e2e;
+  --color-bg-surface-0: #313244;
+  --color-bg-surface-1: #45475a;
+  --color-bg-surface-2: #585b70;
+  --color-text-primary: #cdd6f4;
+  --color-text-secondary: #a6adc8;
+  --color-text-tertiary: #6c7086;
+  --color-text-overlay: #bac2de;
+  --color-accent-blue: #89b4fa;
+  --color-accent-blue-hover: #74c7ec;
+  --color-accent-green: #a6e3a1;
+  --color-accent-teal: #94e2d5;
+  --color-accent-red: #f38ba8;
+  --color-accent-orange: #fab387;
+  --color-accent-yellow: #f9e2af;
+  --color-accent-purple: #cba6f7;
+  --color-accent-purple-light: #b4befe;
+  --color-accent-pink: #f5c2e7;
+  --color-on-accent: #1e1e2e;
+  --color-bg-input: #585b70;
+  --color-border-subtle: #45475a;
+}
+
+[data-theme="light"] {
+  --color-bg-base: #eff1f5;
+  --color-bg-mantle: #e6e9ef;
+  --color-bg-crust: #dce0e8;
+  --color-bg-surface-0: #ccd0da;
+  --color-bg-surface-1: #bcc0cc;
+  --color-bg-surface-2: #acb0be;
+  --color-text-primary: #4c4f69;
+  --color-text-secondary: #5c5f77;
+  --color-text-tertiary: #6c6f85;
+  --color-text-overlay: #7c7f93;
+  --color-accent-blue: #1e66f5;
+  --color-accent-blue-hover: #04a5e5;
+  --color-accent-green: #40a02b;
+  --color-accent-teal: #209fb5;
+  --color-accent-red: #d20f39;
+  --color-accent-orange: #fe640b;
+  --color-accent-yellow: #df8e1d;
+  --color-accent-purple: #8839ef;
+  --color-accent-purple-light: #7287fd;
+  --color-accent-pink: #ea76cb;
+  --color-on-accent: #eff1f5;
+  --color-bg-input: #eff1f5;
+  --color-border-subtle: #9ca0b0;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -72,8 +125,8 @@ const stepNames = ['Connect', 'Tables', 'Columns', 'Review', 'Migrate']
 }
 
 body {
-  background: #181825;
-  color: #cdd6f4;
+  background: var(--color-bg-base);
+  color: var(--color-text-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -89,8 +142,8 @@ body {
   align-items: center;
   gap: 4px;
   padding: 16px 24px;
-  background: #11111b;
-  border-bottom: 1px solid #313244;
+  background: var(--color-bg-mantle);
+  border-bottom: 1px solid var(--color-bg-surface-0);
   position: relative;
 }
 
@@ -98,8 +151,8 @@ body {
   position: absolute;
   right: 24px;
   background: none;
-  border: 1px solid #313244;
-  color: #6c7086;
+  border: 1px solid var(--color-bg-surface-0);
+  color: var(--color-text-tertiary);
   cursor: pointer;
   padding: 8px;
   border-radius: 8px;
@@ -110,8 +163,8 @@ body {
 }
 
 .btn-settings:hover {
-  color: #89b4fa;
-  border-color: #89b4fa;
+  color: var(--color-accent-blue);
+  border-color: var(--color-accent-blue);
 }
 
 .step-indicator {
@@ -120,18 +173,18 @@ body {
   gap: 8px;
   padding: 8px 16px;
   border-radius: 20px;
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-size: 14px;
   transition: all 0.2s;
 }
 
 .step-indicator.active {
-  background: #313244;
-  color: #89b4fa;
+  background: var(--color-bg-surface-0);
+  color: var(--color-accent-blue);
 }
 
 .step-indicator.completed {
-  color: #a6e3a1;
+  color: var(--color-accent-green);
 }
 
 .step-number {
@@ -143,17 +196,17 @@ body {
   border-radius: 50%;
   font-size: 12px;
   font-weight: 700;
-  background: #313244;
+  background: var(--color-bg-surface-0);
 }
 
 .step-indicator.active .step-number {
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
 }
 
 .step-indicator.completed .step-number {
-  background: #a6e3a1;
-  color: #1e1e2e;
+  background: var(--color-accent-green);
+  color: var(--color-on-accent);
 }
 
 .step-name {

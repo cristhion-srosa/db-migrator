@@ -83,12 +83,12 @@ async function autoMap(mappingId: string, originTable: string, targetTable: stri
 }
 
 h2 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0;
 }
 
 .subtitle {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   margin: 4px 0 24px 0;
 }
 
@@ -100,8 +100,8 @@ h2 {
 
 .btn-back {
   padding: 12px 32px;
-  background: #45475a;
-  color: #cdd6f4;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -110,8 +110,8 @@ h2 {
 
 .btn-next {
   padding: 12px 32px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;

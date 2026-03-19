@@ -108,12 +108,12 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
 }
 
 h2 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0;
 }
 
 .subtitle {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   margin: 4px 0 24px 0;
 }
 
@@ -123,7 +123,7 @@ h2 {
 }
 
 .schema-info {
-  color: #a6e3a1;
+  color: var(--color-accent-green);
   font-size: 14px;
   margin-top: 12px;
 }
@@ -131,8 +131,8 @@ h2 {
 .btn-next {
   margin-top: 24px;
   padding: 12px 32px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -142,6 +142,6 @@ h2 {
 }
 
 .btn-next:hover {
-  background: #74c7ec;
+  background: var(--color-accent-blue-hover);
 }
 </style>

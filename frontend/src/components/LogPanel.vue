@@ -63,7 +63,7 @@ function formatTime(timestamp: string): string {
 
 <style scoped>
 .log-panel {
-  background: #11111b;
+  background: var(--color-bg-mantle);
   border-radius: 8px;
   padding: 12px;
   max-height: 400px;
@@ -83,21 +83,21 @@ function formatTime(timestamp: string): string {
 }
 
 .level-info {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
 }
 
 .level-warn {
-  color: #f9e2af;
+  color: var(--color-accent-yellow);
   background: rgba(249, 226, 175, 0.05);
 }
 
 .level-error {
-  color: #f38ba8;
+  color: var(--color-accent-red);
   background: rgba(243, 139, 168, 0.1);
 }
 
 .log-time {
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   min-width: 70px;
 }
 
@@ -107,11 +107,11 @@ function formatTime(timestamp: string): string {
 }
 
 .log-table {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
 }
 
 .log-row {
-  color: #cba6f7;
+  color: var(--color-accent-purple);
 }
 
 .log-message {
@@ -120,8 +120,8 @@ function formatTime(timestamp: string): string {
 
 .btn-expand {
   padding: 2px 8px;
-  background: #313244;
-  color: #89b4fa;
+  background: var(--color-bg-surface-0);
+  color: var(--color-accent-blue);
   border: none;
   border-radius: 3px;
   font-size: 11px;
@@ -131,9 +131,9 @@ function formatTime(timestamp: string): string {
 .log-data {
   width: 100%;
   padding: 8px;
-  background: #1e1e2e;
+  background: var(--color-bg-crust);
   border-radius: 4px;
-  color: #a6e3a1;
+  color: var(--color-accent-green);
   font-size: 12px;
   overflow-x: auto;
   white-space: pre-wrap;
@@ -142,7 +142,7 @@ function formatTime(timestamp: string): string {
 }
 
 .empty-log {
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   text-align: center;
   padding: 40px;
 }

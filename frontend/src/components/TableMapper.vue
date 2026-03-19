@@ -92,7 +92,7 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
 
 <style scoped>
 .table-mapper {
-  background: #1e1e2e;
+  background: var(--color-bg-crust);
   border-radius: 8px;
   padding: 20px;
 }
@@ -113,18 +113,18 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
 .select-group label {
   display: block;
   font-size: 13px;
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   margin-bottom: 4px;
 }
 
 .arrow {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
   font-size: 20px;
   padding-bottom: 4px;
 }
 
 .mapping-list h4 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0 0 12px 0;
 }
 
@@ -133,27 +133,27 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
-  background: #313244;
+  background: var(--color-bg-surface-0);
   border-radius: 6px;
   margin-bottom: 8px;
 }
 
 .mapping-item .origin,
 .mapping-item .target {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-weight: 500;
 }
 
 .col-count {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 12px;
   margin-left: auto;
 }
 
 .btn-remove {
   padding: 4px 12px;
-  background: #f38ba8;
-  color: #1e1e2e;
+  background: var(--color-accent-red);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 4px;
   font-size: 12px;
@@ -161,7 +161,7 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
 }
 
 .empty-state {
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   text-align: center;
   padding: 40px;
 }

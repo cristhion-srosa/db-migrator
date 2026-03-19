@@ -245,48 +245,48 @@ const canProceed = computed(() => {
 }
 
 h2 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0;
 }
 
 h3 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0 0 4px 0;
 }
 
 .subtitle {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   margin: 4px 0 24px 0;
 }
 
 .section {
-  background: #1e1e2e;
+  background: var(--color-bg-crust);
   border-radius: 8px;
   padding: 16px;
   margin-bottom: 16px;
 }
 
 .section-subtitle {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 13px;
   margin: 0 0 16px 0;
 }
 
 .card {
-  background: #313244;
+  background: var(--color-bg-surface-0);
   border-radius: 6px;
   padding: 12px;
   margin-bottom: 8px;
 }
 
 .card-header {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
   font-weight: 600;
   margin-bottom: 8px;
 }
 
 .issue-label {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 14px;
   margin-bottom: 8px;
 }
@@ -299,29 +299,29 @@ h3 {
 
 .btn-action {
   padding: 6px 14px;
-  background: #45475a;
-  color: #cdd6f4;
-  border: 1px solid #585b70;
+  background: var(--color-bg-input);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
 }
 
 .btn-action:hover {
-  background: #585b70;
+  background: var(--color-bg-surface-2);
 }
 
 .btn-action.active {
-  background: #89b4fa;
-  color: #1e1e2e;
-  border-color: #89b4fa;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
+  border-color: var(--color-accent-blue);
   font-weight: 600;
 }
 
 .btn-action.btn-ignore.active {
-  background: #6c7086;
-  color: #cdd6f4;
-  border-color: #6c7086;
+  background: var(--color-bg-surface-2);
+  color: var(--color-on-accent);
+  border-color: var(--color-bg-surface-2);
 }
 
 .default-input {
@@ -331,17 +331,17 @@ h3 {
 .default-input .value-input {
   width: 100%;
   padding: 8px 12px;
-  background: #45475a;
-  border: 1px solid #585b70;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 4px;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 14px;
 }
 
 .btn-validate {
   padding: 12px 32px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -351,13 +351,13 @@ h3 {
 }
 
 .btn-validate:hover {
-  background: #74c7ec;
+  background: var(--color-accent-blue-hover);
 }
 
 .validating {
   padding: 14px;
   background: rgba(137, 180, 250, 0.1);
-  color: #89b4fa;
+  color: var(--color-accent-blue);
   border-radius: 8px;
   text-align: center;
   font-weight: 600;
@@ -366,7 +366,7 @@ h3 {
 .validation-ok {
   padding: 14px;
   background: rgba(166, 227, 161, 0.1);
-  color: #a6e3a1;
+  color: var(--color-accent-green);
   border-radius: 8px;
   text-align: center;
   font-weight: 600;
@@ -380,8 +380,8 @@ h3 {
 .btn-apply {
   margin-top: 12px;
   padding: 12px 32px;
-  background: #a6e3a1;
-  color: #1e1e2e;
+  background: var(--color-accent-green);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -391,7 +391,7 @@ h3 {
 }
 
 .btn-apply:hover {
-  background: #94e2d5;
+  background: var(--color-accent-teal);
 }
 
 .actions {
@@ -402,8 +402,8 @@ h3 {
 
 .btn-back {
   padding: 12px 32px;
-  background: #45475a;
-  color: #cdd6f4;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -412,8 +412,8 @@ h3 {
 
 .btn-next {
   padding: 12px 32px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;

@@ -100,19 +100,19 @@ async function onAutoMapTables() {
 }
 
 h2 {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   margin: 0;
 }
 
 .subtitle {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   margin: 4px 0 16px 0;
 }
 
 .btn-automap {
   padding: 8px 20px;
-  background: #cba6f7;
-  color: #1e1e2e;
+  background: var(--color-accent-purple);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 6px;
   font-size: 14px;
@@ -122,7 +122,7 @@ h2 {
 }
 
 .btn-automap:hover:not(:disabled) {
-  background: #b4befe;
+  background: var(--color-accent-purple-light);
 }
 
 .btn-automap:disabled {
@@ -138,8 +138,8 @@ h2 {
 
 .btn-back {
   padding: 12px 32px;
-  background: #45475a;
-  color: #cdd6f4;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
   border: none;
   border-radius: 8px;
   font-size: 16px;
@@ -148,8 +148,8 @@ h2 {
 
 .btn-next {
   padding: 12px 32px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 16px;

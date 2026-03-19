@@ -150,7 +150,7 @@ function removeColumnMapping(originCol: string) {
 
 <style scoped>
 .column-mapper {
-  background: #1e1e2e;
+  background: var(--color-bg-crust);
   border-radius: 8px;
   padding: 16px;
   margin-bottom: 12px;
@@ -171,7 +171,7 @@ function removeColumnMapping(originCol: string) {
 }
 
 .toggle-arrow {
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-family: monospace;
   font-size: 14px;
   width: 16px;
@@ -179,23 +179,23 @@ function removeColumnMapping(originCol: string) {
 
 .mapper-header h4 {
   margin: 0;
-  color: #cdd6f4;
+  color: var(--color-text-primary);
 }
 
 .summary {
-  color: #a6adc8;
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
 
 .mismatch-count {
-  color: #fab387;
+  color: var(--color-accent-orange);
   font-weight: 600;
 }
 
 .btn-auto {
   padding: 6px 16px;
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--color-accent-blue);
+  color: var(--color-on-accent);
   border: none;
   border-radius: 4px;
   font-size: 12px;
@@ -215,7 +215,7 @@ function removeColumnMapping(originCol: string) {
 }
 
 .arrow {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
 }
 
 .col-mapping-list {
@@ -230,40 +230,40 @@ function removeColumnMapping(originCol: string) {
 
 .mapping-table th {
   text-align: left;
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-size: 11px;
   font-weight: 500;
   padding: 4px 8px;
-  border-bottom: 1px solid #313244;
+  border-bottom: 1px solid var(--color-bg-surface-0);
 }
 
 .mapping-table td {
   padding: 6px 8px;
-  border-bottom: 1px solid #313244;
+  border-bottom: 1px solid var(--color-bg-surface-0);
 }
 
 .arrow-cell {
-  color: #89b4fa;
+  color: var(--color-accent-blue);
   text-align: center;
   width: 24px;
 }
 
 .col-name {
-  color: #cdd6f4;
+  color: var(--color-text-primary);
   font-size: 13px;
   font-weight: 500;
 }
 
 .col-type {
-  color: #6c7086;
+  color: var(--color-text-tertiary);
   font-size: 11px;
   margin-left: 6px;
 }
 
 .mismatch-badge {
   padding: 2px 8px;
-  background: #fab387;
-  color: #1e1e2e;
+  background: var(--color-accent-orange);
+  color: var(--color-on-accent);
   border-radius: 10px;
   font-size: 11px;
   font-weight: 600;
@@ -271,8 +271,8 @@ function removeColumnMapping(originCol: string) {
 
 .rules-badge {
   padding: 2px 8px;
-  background: #a6e3a1;
-  color: #1e1e2e;
+  background: var(--color-accent-green);
+  color: var(--color-on-accent);
   border-radius: 10px;
   font-size: 11px;
   margin-left: 4px;
@@ -282,8 +282,8 @@ function removeColumnMapping(originCol: string) {
   width: 24px;
   height: 24px;
   background: transparent;
-  color: #f38ba8;
-  border: 1px solid #f38ba8;
+  color: var(--color-accent-red);
+  border: 1px solid var(--color-accent-red);
   border-radius: 4px;
   font-size: 14px;
   cursor: pointer;
