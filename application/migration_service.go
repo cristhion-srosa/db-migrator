@@ -42,8 +42,40 @@ func (s *MigrationService) BuildPlan(
 	return migration.BuildPlan(mappings, originSchema)
 }
 
-func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPlan, originSchema, targetSchema *entity.SchemaInfo, config entity.MigrationConfig) error {
+func (s *MigrationService) Execute(
+	ctx context.Context,
+	plan entity.MigrationPlan,
+	schemaPlan entity.SchemaChangePlan,
+	originSchema, targetSchema *entity.SchemaInfo,
+	config entity.MigrationConfig,
+) error {
 	s.tracker.Clear()
+
+	if schemaPlan.Blocked {
+		return fmt.Errorf("target schema plan contains blocking issues")
+	}
+
+	schemaApplied := false
+	if len(schemaPlan.ForwardSQL) > 0 {
+		s.validationLog("info", "", fmt.Sprintf("Applying %d target schema changes...", len(schemaPlan.Operations)))
+		if err := s.target.ApplySchemaPlan(ctx, schemaPlan); err != nil {
+			s.validationLog("error", "", fmt.Sprintf("Target schema apply failed: %v", err))
+			if len(schemaPlan.RollbackSQL) > 0 {
+				if rollbackErr := s.target.RollbackSchemaPlan(ctx, schemaPlan); rollbackErr != nil {
+					return fmt.Errorf("apply target schema changes: %w (rollback failed: %v)", err, rollbackErr)
+				}
+			}
+			return fmt.Errorf("apply target schema changes: %w", err)
+		}
+		schemaApplied = true
+
+		refreshed, err := s.target.IntrospectSchema(ctx)
+		if err != nil {
+			return fmt.Errorf("refresh target schema after schema changes: %w", err)
+		}
+		targetSchema = refreshed
+		s.validationLog("info", "", "Target schema changes applied successfully")
+	}
 
 	// Provide FK and PK definitions to the engine
 	fks := make(map[string][]entity.FKInfo)
@@ -60,18 +92,42 @@ func (s *MigrationService) Execute(ctx context.Context, plan entity.MigrationPla
 	s.engine.SetOriginPKs(originPKs)
 
 	targetPKs := make(map[string][]string)
+	targetTables := make(map[string]entity.TableInfo)
+	columnGeneration := make(map[string]string)
 	if targetSchema != nil {
 		for _, t := range targetSchema.Tables {
+			targetTables[t.Name] = t
 			if len(t.PrimaryKey) > 0 {
 				targetPKs[t.Name] = t.PrimaryKey
 			}
 		}
 	}
+	for _, config := range schemaPlan.ColumnGeneration {
+		columnGeneration[config.Table+"."+config.Column] = config.Strategy
+	}
 	s.engine.SetTargetPKs(targetPKs)
+	s.engine.SetTargetTables(targetTables)
+	s.engine.SetColumnGenerationStrategies(columnGeneration)
 	s.engine.SetWrapInTransaction(config.WrapInTransaction)
 	s.engine.SetBatchSizes(config.FetchBatchSize, config.InsertBatchSize)
+	s.engine.SetPreserveOriginIDs(config.PreserveOriginIDs)
 
-	return s.engine.Execute(ctx, plan)
+	err := s.engine.Execute(ctx, plan)
+	if err == nil {
+		return nil
+	}
+
+	if !schemaApplied || len(schemaPlan.RollbackSQL) == 0 {
+		return err
+	}
+
+	s.validationLog("warn", "", fmt.Sprintf("Data migration failed, attempting schema rollback: %v", err))
+	if rollbackErr := s.target.RollbackSchemaPlan(ctx, schemaPlan); rollbackErr != nil {
+		s.validationLog("error", "", fmt.Sprintf("Schema rollback failed: %v", rollbackErr))
+		return fmt.Errorf("%w; schema rollback failed: %v", err, rollbackErr)
+	}
+	s.validationLog("info", "", "Target schema rollback completed")
+	return err
 }
 
 func (s *MigrationService) ValidateData(
