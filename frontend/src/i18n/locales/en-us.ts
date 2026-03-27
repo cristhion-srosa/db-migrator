@@ -68,6 +68,7 @@ export default {
     database: 'Database',
     connect: 'Connect',
     connecting: 'Connecting...',
+    loadingMetadata: 'Loading schema...',
   },
   tableMappingPage: {
     title: 'Table mappings',

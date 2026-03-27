@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useLocale } from '../composables/useLocale'
+import type { ConnectionStatus } from '../composables/useConnection'
 import { entity } from '../../wailsjs/go/models'
 
 const props = defineProps<{
   label: string
+  status: ConnectionStatus
   connected: boolean
   error: string
   loading: boolean
@@ -14,6 +16,32 @@ const emit = defineEmits<{
   connect: [config: entity.ConnectionConfig]
 }>()
 const { t } = useLocale()
+
+const statusLabel = computed(() => {
+  switch (props.status) {
+    case 'connecting':
+      return t('connectionForm.connecting')
+    case 'loading_metadata':
+      return t('connectionForm.loadingMetadata')
+    case 'ready':
+      return t('connectionForm.connected')
+    default:
+      return t('connectionForm.notConnected')
+  }
+})
+
+const buttonLabel = computed(() => {
+  switch (props.status) {
+    case 'connecting':
+      return t('connectionForm.connecting')
+    case 'loading_metadata':
+      return t('connectionForm.loadingMetadata')
+    case 'ready':
+      return t('connectionForm.connected')
+    default:
+      return t('connectionForm.connect')
+  }
+})
 
 const config = ref(new entity.ConnectionConfig({
   host: 'localhost',
@@ -41,8 +69,14 @@ function onSubmit() {
   <div class="connection-form">
     <h3>{{ label }}</h3>
 
-    <div class="status-badge" :class="connected ? 'connected' : ''">
-      {{ connected ? t('connectionForm.connected') : t('connectionForm.notConnected') }}
+    <div
+      class="status-badge"
+      :class="{
+        connected: status === 'ready',
+        pending: status === 'connecting' || status === 'loading_metadata',
+      }"
+    >
+      {{ statusLabel }}
     </div>
 
     <div class="form-group">
@@ -81,7 +115,7 @@ function onSubmit() {
     <div v-if="error" class="error-message">{{ error }}</div>
 
     <button @click="onSubmit" :disabled="loading || connected" class="btn-connect">
-      {{ loading ? t('connectionForm.connecting') : connected ? t('connectionForm.connected') : t('connectionForm.connect') }}
+      {{ buttonLabel }}
     </button>
   </div>
 </template>
@@ -112,6 +146,11 @@ h3 {
 .status-badge.connected {
   background: var(--color-accent-green);
   color: var(--color-on-accent);
+}
+
+.status-badge.pending {
+  background: rgba(137, 180, 250, 0.18);
+  color: var(--color-accent-blue);
 }
 
 .form-group {

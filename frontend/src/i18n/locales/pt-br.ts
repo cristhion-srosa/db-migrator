@@ -68,6 +68,7 @@ export default {
     database: 'Banco de dados',
     connect: 'Conectar',
     connecting: 'Conectando...',
+    loadingMetadata: 'Carregando esquema...',
   },
   tableMappingPage: {
     title: 'Mapeamento de tabelas',
