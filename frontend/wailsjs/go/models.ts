@@ -1,27 +1,5 @@
 export namespace entity {
 	
-	export class ColumnInfo {
-	    name: string;
-	    dataType: string;
-	    isNullable: boolean;
-	    isPrimaryKey: boolean;
-	    defaultValue?: string;
-	    ordinalPosition: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ColumnInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.dataType = source["dataType"];
-	        this.isNullable = source["isNullable"];
-	        this.isPrimaryKey = source["isPrimaryKey"];
-	        this.defaultValue = source["defaultValue"];
-	        this.ordinalPosition = source["ordinalPosition"];
-	    }
-	}
 	export class TransformRule {
 	    matchType: string;
 	    originValue: string;
@@ -78,62 +56,6 @@ export namespace entity {
 		    return a;
 		}
 	}
-	export class ConnectionConfig {
-	    host: string;
-	    port: number;
-	    user: string;
-	    password: string;
-	    database: string;
-	    driver: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ConnectionConfig(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.host = source["host"];
-	        this.port = source["port"];
-	        this.user = source["user"];
-	        this.password = source["password"];
-	        this.database = source["database"];
-	        this.driver = source["driver"];
-	    }
-	}
-	export class FKInfo {
-	    constraintName: string;
-	    columnName: string;
-	    referencedTable: string;
-	    referencedColumn: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new FKInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.constraintName = source["constraintName"];
-	        this.columnName = source["columnName"];
-	        this.referencedTable = source["referencedTable"];
-	        this.referencedColumn = source["referencedColumn"];
-	    }
-	}
-	export class MigrationConfig {
-	    wrapInTransaction: boolean;
-	    fetchBatchSize: number;
-	    insertBatchSize: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new MigrationConfig(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.wrapInTransaction = source["wrapInTransaction"];
-	        this.fetchBatchSize = source["fetchBatchSize"];
-	        this.insertBatchSize = source["insertBatchSize"];
-	    }
-	}
 	export class TableMapping {
 	    id: string;
 	    originTable: string;
@@ -173,6 +95,364 @@ export namespace entity {
 		    }
 		    return a;
 		}
+	}
+	export class EnumInfo {
+	    name: string;
+	    labels: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new EnumInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.labels = source["labels"];
+	    }
+	}
+	export class TargetUniqueConstraintDraft {
+	    name: string;
+	    liveName?: string;
+	    columns: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetUniqueConstraintDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.liveName = source["liveName"];
+	        this.columns = source["columns"];
+	    }
+	}
+	export class TargetFKDraft {
+	    name: string;
+	    liveName?: string;
+	    columns?: string[];
+	    columnName: string;
+	    referencedTable: string;
+	    referencedColumns?: string[];
+	    referencedColumn: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetFKDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.liveName = source["liveName"];
+	        this.columns = source["columns"];
+	        this.columnName = source["columnName"];
+	        this.referencedTable = source["referencedTable"];
+	        this.referencedColumns = source["referencedColumns"];
+	        this.referencedColumn = source["referencedColumn"];
+	    }
+	}
+	export class TargetColumnDraft {
+	    name: string;
+	    liveName?: string;
+	    originName?: string;
+	    dataType: string;
+	    enumType?: string;
+	    isNullable: boolean;
+	    isPrimaryKey: boolean;
+	    autoIncrement?: boolean;
+	    generationStrategy?: string;
+	    defaultValue?: string;
+	    ordinalPosition: number;
+	    typeIssue?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetColumnDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.liveName = source["liveName"];
+	        this.originName = source["originName"];
+	        this.dataType = source["dataType"];
+	        this.enumType = source["enumType"];
+	        this.isNullable = source["isNullable"];
+	        this.isPrimaryKey = source["isPrimaryKey"];
+	        this.autoIncrement = source["autoIncrement"];
+	        this.generationStrategy = source["generationStrategy"];
+	        this.defaultValue = source["defaultValue"];
+	        this.ordinalPosition = source["ordinalPosition"];
+	        this.typeIssue = source["typeIssue"];
+	    }
+	}
+	export class TargetTableDraft {
+	    name: string;
+	    liveName?: string;
+	    originName?: string;
+	    columns: TargetColumnDraft[];
+	    primaryKeyName?: string;
+	    livePrimaryKeyName?: string;
+	    primaryKey: string[];
+	    foreignKeys: TargetFKDraft[];
+	    uniqueConstraints: TargetUniqueConstraintDraft[];
+	    rowCount?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetTableDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.liveName = source["liveName"];
+	        this.originName = source["originName"];
+	        this.columns = this.convertValues(source["columns"], TargetColumnDraft);
+	        this.primaryKeyName = source["primaryKeyName"];
+	        this.livePrimaryKeyName = source["livePrimaryKeyName"];
+	        this.primaryKey = source["primaryKey"];
+	        this.foreignKeys = this.convertValues(source["foreignKeys"], TargetFKDraft);
+	        this.uniqueConstraints = this.convertValues(source["uniqueConstraints"], TargetUniqueConstraintDraft);
+	        this.rowCount = source["rowCount"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TargetSchemaDraft {
+	    tables: TargetTableDraft[];
+	    enums: EnumInfo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetSchemaDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tables = this.convertValues(source["tables"], TargetTableDraft);
+	        this.enums = this.convertValues(source["enums"], EnumInfo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AutoCreateSameNameTablesResult {
+	    draft: TargetSchemaDraft;
+	    createdMappings: TableMapping[];
+	    createdTables: string[];
+	    skippedTables: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AutoCreateSameNameTablesResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.draft = this.convertValues(source["draft"], TargetSchemaDraft);
+	        this.createdMappings = this.convertValues(source["createdMappings"], TableMapping);
+	        this.createdTables = source["createdTables"];
+	        this.skippedTables = source["skippedTables"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CloneOriginTableDraftResult {
+	    draft: TargetSchemaDraft;
+	    table: TargetTableDraft;
+	
+	    static createFrom(source: any = {}) {
+	        return new CloneOriginTableDraftResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.draft = this.convertValues(source["draft"], TargetSchemaDraft);
+	        this.table = this.convertValues(source["table"], TargetTableDraft);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ColumnGenerationStrategy {
+	    table: string;
+	    column: string;
+	    strategy: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColumnGenerationStrategy(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.table = source["table"];
+	        this.column = source["column"];
+	        this.strategy = source["strategy"];
+	    }
+	}
+	export class ColumnInfo {
+	    name: string;
+	    dataType: string;
+	    enumType?: string;
+	    isNullable: boolean;
+	    isPrimaryKey: boolean;
+	    isAutoIncrement?: boolean;
+	    defaultValue?: string;
+	    ordinalPosition: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColumnInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.dataType = source["dataType"];
+	        this.enumType = source["enumType"];
+	        this.isNullable = source["isNullable"];
+	        this.isPrimaryKey = source["isPrimaryKey"];
+	        this.isAutoIncrement = source["isAutoIncrement"];
+	        this.defaultValue = source["defaultValue"];
+	        this.ordinalPosition = source["ordinalPosition"];
+	    }
+	}
+	
+	export class ColumnTypeOption {
+	    value: string;
+	    label: string;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ColumnTypeOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.value = source["value"];
+	        this.label = source["label"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class ConnectionConfig {
+	    host: string;
+	    port: number;
+	    user: string;
+	    password: string;
+	    database: string;
+	    driver: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConnectionConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.user = source["user"];
+	        this.password = source["password"];
+	        this.database = source["database"];
+	        this.driver = source["driver"];
+	    }
+	}
+	
+	export class FKInfo {
+	    constraintName: string;
+	    columns?: string[];
+	    columnName: string;
+	    referencedTable: string;
+	    referencedColumns?: string[];
+	    referencedColumn: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FKInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.constraintName = source["constraintName"];
+	        this.columns = source["columns"];
+	        this.columnName = source["columnName"];
+	        this.referencedTable = source["referencedTable"];
+	        this.referencedColumns = source["referencedColumns"];
+	        this.referencedColumn = source["referencedColumn"];
+	    }
+	}
+	export class MigrationConfig {
+	    wrapInTransaction: boolean;
+	    fetchBatchSize: number;
+	    insertBatchSize: number;
+	    preserveOriginIDs: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MigrationConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.wrapInTransaction = source["wrapInTransaction"];
+	        this.fetchBatchSize = source["fetchBatchSize"];
+	        this.insertBatchSize = source["insertBatchSize"];
+	        this.preserveOriginIDs = source["preserveOriginIDs"];
+	    }
 	}
 	export class MigrationStep {
 	    order: number;
@@ -241,6 +521,102 @@ export namespace entity {
 		}
 	}
 	
+	export class SchemaWarning {
+	    code: string;
+	    level: string;
+	    table?: string;
+	    column?: string;
+	    message: string;
+	    blocking: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SchemaWarning(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.level = source["level"];
+	        this.table = source["table"];
+	        this.column = source["column"];
+	        this.message = source["message"];
+	        this.blocking = source["blocking"];
+	    }
+	}
+	export class SchemaOperation {
+	    type: string;
+	    table: string;
+	    liveTable?: string;
+	    column?: string;
+	    liveColumn?: string;
+	    enumName?: string;
+	    constraintName?: string;
+	    liveConstraintName?: string;
+	    details?: string;
+	    columns?: string[];
+	    forwardSQL?: string[];
+	    rollbackSQL?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SchemaOperation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.type = source["type"];
+	        this.table = source["table"];
+	        this.liveTable = source["liveTable"];
+	        this.column = source["column"];
+	        this.liveColumn = source["liveColumn"];
+	        this.enumName = source["enumName"];
+	        this.constraintName = source["constraintName"];
+	        this.liveConstraintName = source["liveConstraintName"];
+	        this.details = source["details"];
+	        this.columns = source["columns"];
+	        this.forwardSQL = source["forwardSQL"];
+	        this.rollbackSQL = source["rollbackSQL"];
+	    }
+	}
+	export class SchemaChangePlan {
+	    operations: SchemaOperation[];
+	    warnings: SchemaWarning[];
+	    columnGeneration: ColumnGenerationStrategy[];
+	    forwardSQL: string[];
+	    rollbackSQL: string[];
+	    blocked: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SchemaChangePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.operations = this.convertValues(source["operations"], SchemaOperation);
+	        this.warnings = this.convertValues(source["warnings"], SchemaWarning);
+	        this.columnGeneration = this.convertValues(source["columnGeneration"], ColumnGenerationStrategy);
+	        this.forwardSQL = source["forwardSQL"];
+	        this.rollbackSQL = source["rollbackSQL"];
+	        this.blocked = source["blocked"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class UniqueConstraint {
 	    constraintName: string;
 	    columns: string[];
@@ -258,6 +634,7 @@ export namespace entity {
 	export class TableInfo {
 	    name: string;
 	    columns: ColumnInfo[];
+	    primaryKeyName?: string;
 	    primaryKey: string[];
 	    foreignKeys: FKInfo[];
 	    uniqueConstraints: UniqueConstraint[];
@@ -271,6 +648,7 @@ export namespace entity {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.columns = this.convertValues(source["columns"], ColumnInfo);
+	        this.primaryKeyName = source["primaryKeyName"];
 	        this.primaryKey = source["primaryKey"];
 	        this.foreignKeys = this.convertValues(source["foreignKeys"], FKInfo);
 	        this.uniqueConstraints = this.convertValues(source["uniqueConstraints"], UniqueConstraint);
@@ -297,6 +675,7 @@ export namespace entity {
 	}
 	export class SchemaInfo {
 	    tables: TableInfo[];
+	    enums: EnumInfo[];
 	
 	    static createFrom(source: any = {}) {
 	        return new SchemaInfo(source);
@@ -305,6 +684,7 @@ export namespace entity {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.tables = this.convertValues(source["tables"], TableInfo);
+	        this.enums = this.convertValues(source["enums"], EnumInfo);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -325,6 +705,13 @@ export namespace entity {
 		    return a;
 		}
 	}
+	
+	
+	
+	
+	
+	
+	
 	
 	
 	
