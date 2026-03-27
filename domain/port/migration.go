@@ -7,8 +7,9 @@ import (
 )
 
 type IDTrackerPort interface {
-	Record(originTable string, originPK interface{}, newPK int64)
-	Lookup(originTable string, originPK interface{}) (int64, bool)
+	Record(originTable string, originPK interface{}, newPK interface{})
+	RecordToken(originTable string, originPKToken string, newPK interface{})
+	Lookup(originTable string, originPK interface{}) (interface{}, bool)
 	Clear()
 }
 
