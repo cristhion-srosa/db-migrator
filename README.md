@@ -93,11 +93,13 @@ db-migrator/
 - [X] Add options to config insert and fetch batch sizes
 - [ ] Support more types of invalid data
 - [ ] More options to transform invalid data
-- [ ] Merge/create options for tables
-- [ ] Option to keep or recreate origin IDs
+- [X/N] Merge/create options for tables (create is now supported, merge will be added still)
+- [X] Option to keep or recreate origin IDs
+- [X] Support to migrate numeric do uuid primary keys
 - [ ] Option to truncate target DB before migration
 - [X] Light mode
-- [ ] More language options
+- [X] More language options
+- [ ] Code quality improvements (my primary focus is to make the app work, code quality comes second)
 
 ## License
 
