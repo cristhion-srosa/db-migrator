@@ -11,6 +11,7 @@ import (
 	"db-migrator/domain/entity"
 	"db-migrator/domain/port"
 	"db-migrator/domain/rule"
+	"github.com/google/uuid"
 )
 
 const (
@@ -30,6 +31,10 @@ type Engine struct {
 	originPKs map[string][]string
 	// PK columns from target schema, keyed by table name
 	targetPKs map[string][]string
+	// Target table definitions, keyed by table name.
+	targetTables map[string]entity.TableInfo
+	// Per-column generation strategy keyed by "table.column".
+	columnGeneration map[string]string
 	// Maps origin table name -> target table name for FK resolution
 	originToTarget map[string]string
 	// Target tables that receive rows from multiple origin tables
@@ -37,8 +42,15 @@ type Engine struct {
 	// Whether to wrap the entire migration in a single transaction
 	wrapInTransaction bool
 	// Configurable batch sizes
-	fetchBatchSize  int
-	insertBatchSize int
+	fetchBatchSize    int
+	insertBatchSize   int
+	preserveOriginIDs bool
+}
+
+type fkRewriteSpec struct {
+	referencedOriginTable string
+	originColumns         []string
+	targetColumns         []string
 }
 
 func NewEngine(
@@ -48,16 +60,18 @@ func NewEngine(
 	emitter port.EventEmitterPort,
 ) *Engine {
 	return &Engine{
-		origin:          origin,
-		target:          target,
-		tracker:         tracker,
-		emitter:         emitter,
-		originFKs:       make(map[string][]entity.FKInfo),
-		originPKs:       make(map[string][]string),
-		targetPKs:       make(map[string][]string),
-		originToTarget:  make(map[string]string),
-		fetchBatchSize:  defaultFetchBatchSize,
-		insertBatchSize: defaultInsertBatchSize,
+		origin:           origin,
+		target:           target,
+		tracker:          tracker,
+		emitter:          emitter,
+		originFKs:        make(map[string][]entity.FKInfo),
+		originPKs:        make(map[string][]string),
+		targetPKs:        make(map[string][]string),
+		targetTables:     make(map[string]entity.TableInfo),
+		columnGeneration: make(map[string]string),
+		originToTarget:   make(map[string]string),
+		fetchBatchSize:   defaultFetchBatchSize,
+		insertBatchSize:  defaultInsertBatchSize,
 	}
 }
 
@@ -149,6 +163,14 @@ func (e *Engine) SetTargetPKs(pks map[string][]string) {
 	e.targetPKs = pks
 }
 
+func (e *Engine) SetTargetTables(tables map[string]entity.TableInfo) {
+	e.targetTables = tables
+}
+
+func (e *Engine) SetColumnGenerationStrategies(strategies map[string]string) {
+	e.columnGeneration = strategies
+}
+
 func (e *Engine) SetWrapInTransaction(wrap bool) {
 	e.wrapInTransaction = wrap
 }
@@ -162,10 +184,15 @@ func (e *Engine) SetBatchSizes(fetch, insert int) {
 	}
 }
 
+func (e *Engine) SetPreserveOriginIDs(preserve bool) {
+	e.preserveOriginIDs = preserve
+}
+
 // pendingRow holds a transformed row waiting to be inserted in a batch.
 type pendingRow struct {
-	originPK interface{}
-	values   []interface{}
+	originPK    interface{}
+	generatedPK interface{}
+	values      []interface{}
 }
 
 func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, plan entity.MigrationPlan) error {
@@ -182,89 +209,90 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 
 	// Determine PK columns for ordering and ID tracking
 	pkColumns := e.originPKs[mapping.OriginTable]
+	fetchColumns := buildFetchColumns(originColumns, pkColumns)
+	useKeysetPagination := len(pkColumns) > 0
 
-	// Resolve target PK column for RETURNING clause
-	targetPKColumn := e.resolveTargetPKColumn(mapping)
+	// Resolve target PK column for generated-key handling.
+	targetPKColumns := e.resolveTargetPKColumns(mapping)
+	targetPKColumn, targetPKType := e.resolveTargetPK(mapping)
+	pkGenerationStrategy := e.resolvePKGenerationStrategy(mapping.TargetTable, targetPKColumn, targetPKType)
 
 	// These are constant for the entire step
 	needsNewPK := !step.IsLargest || e.sharedTargets[mapping.TargetTable]
-	returnPKCol := ""
-	if needsNewPK && targetPKColumn != "" {
-		returnPKCol = targetPKColumn
+	if needsNewPK &&
+		e.preserveOriginIDs &&
+		!e.sharedTargets[mapping.TargetTable] &&
+		e.canPreserveOriginPK(mapping, pkColumns, targetPKColumns, targetPKColumn, pkGenerationStrategy) {
+		needsNewPK = false
 	}
+	appGeneratesPK := needsNewPK && shouldGeneratePKInApp(pkGenerationStrategy)
 
-	// Pre-build FK lookup map: targetColumn -> referencedTable
-	fkLookup := e.buildFKLookup(mapping)
-
-	// When skipDuplicates AND needsNewPK, we can't reliably correlate
-	// returned PKs to input rows, so fall back to row-by-row insertion.
-	useRowByRow := mapping.SkipDuplicateErrors && needsNewPK && returnPKCol != ""
+	// Pre-build FK rewrite specs for this step.
+	fkRewriteSpecs := e.buildFKRewriteSpecs(mapping)
+	pkSuppliedByFKRewrite := needsNewPK && targetPKColumn != "" && targetPKRewrittenByFK(targetPKColumn, fkRewriteSpecs)
 
 	var totalProcessed int64
 	offset := 0
+	var afterCursor []interface{}
+	var nextStageID int64 = 1
 
 	// Determine target columns from the mapping (sorted for deterministic order).
-	// Exclude the PK column if we're auto-generating it.
+	// Exclude the PK column when the database will allocate it during staging.
 	targetColumns := make([]string, 0, len(mapping.ColumnMappings))
+	targetColumnSet := make(map[string]bool, len(mapping.ColumnMappings)+1)
 	for _, cm := range mapping.ColumnMappings {
-		if returnPKCol != "" && cm.TargetColumn == returnPKCol {
+		if needsNewPK &&
+			targetPKColumn != "" &&
+			!appGeneratesPK &&
+			!pkSuppliedByFKRewrite &&
+			cm.TargetColumn == targetPKColumn {
 			continue
 		}
 		targetColumns = append(targetColumns, cm.TargetColumn)
+		targetColumnSet[cm.TargetColumn] = true
+	}
+	if appGeneratesPK && targetPKColumn != "" && !targetColumnSet[targetPKColumn] {
+		targetColumns = append(targetColumns, targetPKColumn)
 	}
 	sort.Strings(targetColumns)
 
-	var pending []pendingRow
+	bulkSpec, err := e.buildBulkLoadSpec(
+		mapping,
+		targetColumns,
+		needsNewPK,
+		targetPKColumn,
+		appGeneratesPK,
+		pkSuppliedByFKRewrite,
+	)
+	if err != nil {
+		return err
+	}
 
-	flushBatch := func() error {
+	session, err := e.target.BeginBulkLoad(ctx, bulkSpec)
+	if err != nil {
+		return fmt.Errorf("begin bulk load for %s: %w", mapping.TargetTable, err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = session.Abort(ctx)
+		}
+	}()
+
+	var pending []entity.StagedRow
+
+	flushStageRows := func() error {
 		if len(pending) == 0 {
 			return nil
 		}
-
-		rows := make([][]interface{}, len(pending))
-		originPKs := make([]interface{}, len(pending))
-		for i, p := range pending {
-			rows[i] = p.values
-			originPKs[i] = p.originPK
-		}
-
-		generatedPKs, err := e.target.InsertBatch(
-			ctx, mapping.TargetTable, targetColumns, rows,
-			returnPKCol, mapping.SkipDuplicateErrors,
-		)
-		if err != nil {
+		if err := session.StageRows(ctx, pending); err != nil {
 			e.log("error", mapping.OriginTable, totalProcessed,
-				fmt.Sprintf("Batch insert failed: %v", err))
-			return fmt.Errorf("batch insert into %s at row %d: %w",
+				fmt.Sprintf("Stage load failed: %v", err))
+			return fmt.Errorf("stage rows into %s at row %d: %w",
 				mapping.TargetTable, totalProcessed, err)
 		}
 
-		// Record ID mappings
-		if needsNewPK && returnPKCol != "" && len(generatedPKs) > 0 {
-			for i, pk := range generatedPKs {
-				if i < len(originPKs) && originPKs[i] != nil {
-					e.tracker.Record(mapping.OriginTable, originPKs[i], pk)
-				}
-			}
-		} else if !needsNewPK {
-			for _, p := range pending {
-				if p.originPK != nil {
-					if pkInt, ok := toInt64(p.originPK); ok {
-						e.tracker.Record(mapping.OriginTable, p.originPK, pkInt)
-					}
-				}
-			}
-		}
-
-		e.emitter.Emit("migration:progress", entity.MigrationProgress{
-			CurrentTable:  mapping.OriginTable,
-			CurrentStep:   step.Order,
-			TotalSteps:    len(plan.Steps),
-			RowsProcessed: totalProcessed,
-			TotalRows:     step.OriginRowCount,
-			Status:        "running",
-		})
-
+		e.emitter.Emit("migration:progress", buildStepProgress(mapping, step, plan, totalProcessed))
 		pending = pending[:0]
 		return nil
 	}
@@ -274,7 +302,20 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 			return err
 		}
 
-		fetchedRows, err := e.origin.FetchRows(ctx, mapping.OriginTable, originColumns, pkColumns, offset, e.fetchBatchSize)
+		fetchRequest := port.FetchRowsRequest{
+			Columns: fetchColumns,
+			Limit:   e.fetchBatchSize,
+		}
+		if useKeysetPagination {
+			fetchRequest.OrderBy = append([]string(nil), pkColumns...)
+			if len(afterCursor) > 0 {
+				fetchRequest.After = append([]interface{}(nil), afterCursor...)
+			}
+		} else {
+			fetchRequest.Offset = offset
+		}
+
+		fetchedRows, err := e.origin.FetchRows(ctx, mapping.OriginTable, fetchRequest)
 		if err != nil {
 			e.log("error", mapping.OriginTable, totalProcessed, fmt.Sprintf("Failed to fetch rows: %v", err))
 			return err
@@ -287,7 +328,7 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 		for _, row := range fetchedRows {
 			totalProcessed++
 
-			targetRow, err := e.transformRow(row, mapping, fkLookup)
+			targetRow, err := e.transformRow(row, mapping, fkRewriteSpecs)
 			if err != nil {
 				rowJSON, _ := json.Marshal(row)
 				e.log("error", mapping.OriginTable, totalProcessed,
@@ -310,99 +351,282 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 			}
 
 			originPK := e.extractPK(row, mapping)
+			candidatePK := interface{}(nil)
 
-			if useRowByRow {
-				// Fallback: row-by-row when skipDuplicates + needsNewPK
-				if returnPKCol != "" {
-					delete(targetRow, returnPKCol)
-				}
-				newPK, err := e.target.InsertRow(ctx, mapping.TargetTable, targetRow, returnPKCol)
+			if appGeneratesPK {
+				nextPK, err := newGeneratedPK(pkGenerationStrategy)
 				if err != nil {
-					if mapping.SkipDuplicateErrors && isDuplicateKeyError(err) {
-						e.log("warn", mapping.OriginTable, totalProcessed,
-							fmt.Sprintf("Skipped duplicate row: %v", err))
-						continue
-					}
-					rowJSON, _ := json.Marshal(row)
-					e.log("error", mapping.OriginTable, totalProcessed,
-						fmt.Sprintf("Insert failed: %v", err))
-					e.emitter.Emit("migration:log", entity.LogEntry{
-						Timestamp: time.Now(),
-						Level:     "error",
-						Table:     mapping.OriginTable,
-						Row:       totalProcessed,
-						Message:   fmt.Sprintf("Insert failed: %v", err),
-						Data:      string(rowJSON),
-					})
-					return fmt.Errorf("row %d in %s: %w", totalProcessed, mapping.OriginTable, err)
+					return fmt.Errorf("generate %s for %s.%s: %w", pkGenerationStrategy, mapping.TargetTable, targetPKColumn, err)
 				}
-				if originPK != nil {
-					e.tracker.Record(mapping.OriginTable, originPK, newPK)
-				}
-				if totalProcessed%100 == 0 {
-					e.emitter.Emit("migration:progress", entity.MigrationProgress{
-						CurrentTable:  mapping.OriginTable,
-						CurrentStep:   step.Order,
-						TotalSteps:    len(plan.Steps),
-						RowsProcessed: totalProcessed,
-						TotalRows:     step.OriginRowCount,
-						Status:        "running",
-					})
-				}
-				continue
+				targetRow[targetPKColumn] = nextPK
+				candidatePK = nextPK
 			}
 
-			// Batch path: convert map to ordered slice matching targetColumns
-			values := make([]interface{}, len(targetColumns))
-			for i, col := range targetColumns {
-				values[i] = targetRow[col]
-			}
-
-			pending = append(pending, pendingRow{originPK: originPK, values: values})
+			pending = append(pending, buildStagedRow(nextStageID, originPK, targetRow, targetColumns, candidatePK))
+			nextStageID++
 
 			if len(pending) >= e.insertBatchSize {
-				if err := flushBatch(); err != nil {
+				if err := flushStageRows(); err != nil {
 					return err
 				}
 			}
 		}
 
-		offset += e.fetchBatchSize
+		if useKeysetPagination {
+			afterCursor = cursorValuesFromRow(fetchedRows[len(fetchedRows)-1], pkColumns)
+		} else {
+			offset += e.fetchBatchSize
+		}
 	}
 
-	// Flush remaining rows
-	if err := flushBatch(); err != nil {
+	if err := flushStageRows(); err != nil {
 		return err
 	}
 
-	e.log("info", mapping.OriginTable, 0, fmt.Sprintf(
-		"Completed: %s -> %s (%d rows migrated)",
-		mapping.OriginTable, mapping.TargetTable, totalProcessed))
+	result, err := session.Commit(ctx)
+	if err != nil {
+		e.log("error", mapping.OriginTable, totalProcessed,
+			fmt.Sprintf("Bulk load commit failed: %v", err))
+		return fmt.Errorf("commit bulk load into %s: %w", mapping.TargetTable, err)
+	}
+	committed = true
+
+	for _, resolved := range result.IDMappings {
+		if resolved.OriginPKToken == "" {
+			continue
+		}
+		e.tracker.RecordToken(mapping.OriginTable, resolved.OriginPKToken, resolved.TargetPK)
+	}
+
+	e.log("info", mapping.OriginTable, 0, buildStepCompletionMessage(mapping, totalProcessed, result))
 
 	return nil
 }
 
-// buildFKLookup creates a map from target column name to the origin table
-// that the FK references, eliminating the nested loop in rewriteFKs.
-func (e *Engine) buildFKLookup(mapping entity.TableMapping) map[string]string {
+func (e *Engine) buildBulkLoadSpec(
+	mapping entity.TableMapping,
+	targetColumns []string,
+	needsNewPK bool,
+	targetPKColumn string,
+	appGeneratesPK bool,
+	pkSuppliedByFKRewrite bool,
+) (entity.BulkLoadSpec, error) {
+	table := e.targetTables[mapping.TargetTable]
+	spec := entity.BulkLoadSpec{
+		TargetTable:             mapping.TargetTable,
+		TargetColumns:           append([]string(nil), targetColumns...),
+		TargetPKColumn:          targetPKColumn,
+		PKGenerationMode:        entity.BulkLoadPKGenerationNone,
+		SkipDuplicates:          mapping.SkipDuplicateErrors,
+		NeedsNewPK:              needsNewPK,
+		TargetUniqueConstraints: append([]entity.UniqueConstraint(nil), table.UniqueConstraints...),
+		TargetTableInfo:         table,
+	}
+	if needsNewPK && targetPKColumn != "" {
+		if appGeneratesPK {
+			spec.PKGenerationMode = entity.BulkLoadPKGenerationApp
+		} else if pkSuppliedByFKRewrite {
+			spec.PKGenerationMode = entity.BulkLoadPKGenerationNone
+		} else if databaseGeneratedPKAvailable(table, targetPKColumn) {
+			spec.PKGenerationMode = entity.BulkLoadPKGenerationDatabaseDefault
+		} else {
+			return entity.BulkLoadSpec{}, fmt.Errorf(
+				"step %s -> %s requires recreated target IDs, but target table %s.%s has no database default/identity generation",
+				mapping.OriginTable,
+				mapping.TargetTable,
+				mapping.TargetTable,
+				targetPKColumn,
+			)
+		}
+	}
+	if mapping.SkipDuplicateErrors && needsNewPK {
+		constraint, ok := entity.FindCoveredUniqueConstraint(targetColumns, spec.TargetUniqueConstraints)
+		if !ok {
+			return entity.BulkLoadSpec{}, fmt.Errorf(
+				"step %s -> %s skips duplicates and requires new target IDs, but target table %s has no unique constraint fully covered by staged columns (%s)",
+				mapping.OriginTable,
+				mapping.TargetTable,
+				mapping.TargetTable,
+				strings.Join(targetColumns, ", "),
+			)
+		}
+		spec.ReconcileConstraint = constraint
+	}
+	return spec, nil
+}
+
+func databaseGeneratedPKAvailable(table entity.TableInfo, targetPKColumn string) bool {
+	if strings.TrimSpace(targetPKColumn) == "" {
+		return false
+	}
+	for _, column := range table.Columns {
+		if column.Name != targetPKColumn {
+			continue
+		}
+		if column.IsAutoIncrement {
+			return true
+		}
+		return column.DefaultValue != nil && strings.TrimSpace(*column.DefaultValue) != ""
+	}
+	return false
+}
+
+func buildStagedRow(
+	stageID int64,
+	originPK interface{},
+	targetRow map[string]interface{},
+	targetColumns []string,
+	candidatePK interface{},
+) entity.StagedRow {
+	originPKToken := ""
+	if originPK != nil {
+		originPKToken = FormatPKToken(originPK)
+	}
+
+	return entity.StagedRow{
+		StageID:       stageID,
+		OriginPKToken: originPKToken,
+		Values:        orderedTargetValues(targetRow, targetColumns),
+		CandidatePK:   candidatePK,
+	}
+}
+
+func orderedTargetValues(targetRow map[string]interface{}, targetColumns []string) []interface{} {
+	values := make([]interface{}, len(targetColumns))
+	for i, col := range targetColumns {
+		values[i] = targetRow[col]
+	}
+	return values
+}
+
+func buildStepProgress(
+	mapping entity.TableMapping,
+	step entity.MigrationStep,
+	plan entity.MigrationPlan,
+	totalProcessed int64,
+) entity.MigrationProgress {
+	return entity.MigrationProgress{
+		CurrentTable:  mapping.OriginTable,
+		CurrentStep:   step.Order,
+		TotalSteps:    len(plan.Steps),
+		RowsProcessed: totalProcessed,
+		TotalRows:     step.OriginRowCount,
+		Status:        "running",
+	}
+}
+
+func buildStepCompletionMessage(
+	mapping entity.TableMapping,
+	totalProcessed int64,
+	result entity.BulkLoadResult,
+) string {
+	if result.SkippedRows == 0 {
+		return fmt.Sprintf(
+			"Completed: %s -> %s (%d rows migrated)",
+			mapping.OriginTable, mapping.TargetTable, totalProcessed,
+		)
+	}
+
+	return fmt.Sprintf(
+		"Completed: %s -> %s (%d rows processed, %d inserted, %d skipped)",
+		mapping.OriginTable, mapping.TargetTable, totalProcessed, result.InsertedRows, result.SkippedRows,
+	)
+}
+
+func buildFetchColumns(mappedColumns []string, pkColumns []string) []string {
+	seen := make(map[string]bool, len(mappedColumns)+len(pkColumns))
+	fetchColumns := make([]string, 0, len(mappedColumns)+len(pkColumns))
+
+	for _, column := range mappedColumns {
+		if seen[column] {
+			continue
+		}
+		seen[column] = true
+		fetchColumns = append(fetchColumns, column)
+	}
+	for _, column := range pkColumns {
+		if seen[column] {
+			continue
+		}
+		seen[column] = true
+		fetchColumns = append(fetchColumns, column)
+	}
+
+	return fetchColumns
+}
+
+func cursorValuesFromRow(row map[string]interface{}, pkColumns []string) []interface{} {
+	if len(pkColumns) == 0 {
+		return nil
+	}
+
+	values := make([]interface{}, len(pkColumns))
+	for i, column := range pkColumns {
+		values[i] = row[column]
+	}
+	return values
+}
+
+// buildFKRewriteSpecs resolves FK tuples from the origin row into the mapped
+// target columns so composite keys can be rewritten as a unit.
+func (e *Engine) buildFKRewriteSpecs(mapping entity.TableMapping) []fkRewriteSpec {
 	fks := e.originFKs[mapping.OriginTable]
 	if len(fks) == 0 {
 		return nil
 	}
 
-	lookup := make(map[string]string, len(fks))
+	targetColumnByOrigin := make(map[string]string, len(mapping.ColumnMappings))
+	for _, cm := range mapping.ColumnMappings {
+		targetColumnByOrigin[cm.OriginColumn] = cm.TargetColumn
+	}
+
+	var specs []fkRewriteSpec
 	for _, fk := range fks {
-		for _, cm := range mapping.ColumnMappings {
-			if cm.OriginColumn == fk.ColumnName {
-				lookup[cm.TargetColumn] = fk.ReferencedTable
+		orderedOriginColumns, ok := e.fkLookupOriginColumns(fk)
+		if !ok {
+			continue
+		}
+
+		targetColumns := make([]string, 0, len(orderedOriginColumns))
+		skip := false
+		for _, originColumn := range orderedOriginColumns {
+			targetColumn, ok := targetColumnByOrigin[originColumn]
+			if !ok {
+				skip = true
 				break
+			}
+			targetColumns = append(targetColumns, targetColumn)
+		}
+		if skip || len(targetColumns) == 0 {
+			continue
+		}
+
+		targetPKColumns := e.targetPKColumnsForOrigin(fk.ReferencedTable)
+		if len(targetPKColumns) > 0 && len(targetPKColumns) != len(targetColumns) {
+			continue
+		}
+
+		specs = append(specs, fkRewriteSpec{
+			referencedOriginTable: fk.ReferencedTable,
+			originColumns:         orderedOriginColumns,
+			targetColumns:         targetColumns,
+		})
+	}
+	return specs
+}
+
+func targetPKRewrittenByFK(targetPKColumn string, specs []fkRewriteSpec) bool {
+	for _, spec := range specs {
+		for _, targetColumn := range spec.targetColumns {
+			if targetColumn == targetPKColumn {
+				return true
 			}
 		}
 	}
-	return lookup
+	return false
 }
 
-func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMapping, fkLookup map[string]string) (map[string]interface{}, error) {
+func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMapping, fkRewriteSpecs []fkRewriteSpec) (map[string]interface{}, error) {
 	targetRow := make(map[string]interface{}, len(mapping.ColumnMappings))
 
 	for _, cm := range mapping.ColumnMappings {
@@ -420,18 +644,113 @@ func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMa
 		targetRow[cm.TargetColumn] = val
 	}
 
-	// Rewrite FK values using the ID tracker
-	for targetCol, refTable := range fkLookup {
-		fkVal := targetRow[targetCol]
-		if fkVal == nil {
+	// Rewrite FK values using the ID tracker.
+	for _, spec := range fkRewriteSpecs {
+		originFKValue := tupleValuesFromRow(row, spec.originColumns)
+		if originFKValue == nil {
 			continue
 		}
-		if newID, ok := e.tracker.Lookup(refTable, fkVal); ok {
-			targetRow[targetCol] = newID
+		newID, ok := e.tracker.Lookup(spec.referencedOriginTable, originFKValue)
+		if !ok {
+			continue
+		}
+		if err := applyFKRewrite(targetRow, spec.targetColumns, newID); err != nil {
+			return nil, fmt.Errorf("rewrite foreign key %s (%s): %w",
+				strings.Join(spec.targetColumns, ","), spec.referencedOriginTable, err)
 		}
 	}
 
 	return targetRow, nil
+}
+
+func (e *Engine) fkLookupOriginColumns(fk entity.FKInfo) ([]string, bool) {
+	localColumns := fk.LocalColumns()
+	remoteColumns := fk.RemoteColumns()
+	if len(localColumns) == 0 {
+		return nil, false
+	}
+
+	referencedPK := e.originPKs[fk.ReferencedTable]
+	if len(referencedPK) == 0 {
+		return nil, false
+	}
+
+	if len(referencedPK) == 1 && len(localColumns) == 1 {
+		return localColumns, true
+	}
+	if len(localColumns) != len(remoteColumns) {
+		return nil, false
+	}
+
+	localByRemote := make(map[string]string, len(remoteColumns))
+	for i, remoteColumn := range remoteColumns {
+		localByRemote[remoteColumn] = localColumns[i]
+	}
+
+	orderedLocal := make([]string, 0, len(referencedPK))
+	for _, remotePKColumn := range referencedPK {
+		localColumn, ok := localByRemote[remotePKColumn]
+		if !ok {
+			return nil, false
+		}
+		orderedLocal = append(orderedLocal, localColumn)
+	}
+	return orderedLocal, true
+}
+
+func (e *Engine) targetPKColumnsForOrigin(originTable string) []string {
+	targetTable := e.originToTarget[originTable]
+	if targetTable == "" {
+		return nil
+	}
+	if table, ok := e.targetTables[targetTable]; ok && len(table.PrimaryKey) > 0 {
+		return append([]string(nil), table.PrimaryKey...)
+	}
+	if pkColumns := e.targetPKs[targetTable]; len(pkColumns) > 0 {
+		return append([]string(nil), pkColumns...)
+	}
+	return nil
+}
+
+func tupleValuesFromRow(row map[string]interface{}, columns []string) interface{} {
+	if len(columns) == 0 {
+		return nil
+	}
+	if len(columns) == 1 {
+		return row[columns[0]]
+	}
+
+	values := make([]interface{}, len(columns))
+	for i, column := range columns {
+		value, ok := row[column]
+		if !ok || value == nil {
+			return nil
+		}
+		values[i] = value
+	}
+	return values
+}
+
+func applyFKRewrite(targetRow map[string]interface{}, targetColumns []string, newID interface{}) error {
+	if len(targetColumns) == 0 {
+		return nil
+	}
+	if len(targetColumns) == 1 {
+		targetRow[targetColumns[0]] = newID
+		return nil
+	}
+
+	values, ok := newID.([]interface{})
+	if !ok {
+		return fmt.Errorf("expected composite target key for columns %s, got %T", strings.Join(targetColumns, ","), newID)
+	}
+	if len(values) != len(targetColumns) {
+		return fmt.Errorf("expected %d target key values, got %d", len(targetColumns), len(values))
+	}
+	for i, column := range targetColumns {
+		targetRow[column] = values[i]
+	}
+	return nil
 }
 
 func (e *Engine) extractPK(row map[string]interface{}, mapping entity.TableMapping) interface{} {
@@ -450,14 +769,101 @@ func (e *Engine) extractPK(row map[string]interface{}, mapping entity.TableMappi
 	return composite
 }
 
-// resolveTargetPKColumn returns the target table's single-column PK name.
-// Returns empty string if the target has no PK or a composite PK.
-func (e *Engine) resolveTargetPKColumn(mapping entity.TableMapping) string {
+// resolveTargetPK returns the target table's single-column PK name and type.
+// Returns empty values if the target has no PK or a composite PK.
+func (e *Engine) resolveTargetPK(mapping entity.TableMapping) (string, string) {
+	if table, ok := e.targetTables[mapping.TargetTable]; ok {
+		if len(table.PrimaryKey) == 1 {
+			column := table.PrimaryKey[0]
+			for _, col := range table.Columns {
+				if col.Name == column {
+					return column, col.DataType
+				}
+			}
+			return column, ""
+		}
+		return "", ""
+	}
+
 	pkColumns := e.targetPKs[mapping.TargetTable]
 	if len(pkColumns) == 1 {
-		return pkColumns[0]
+		return pkColumns[0], ""
+	}
+	return "", ""
+}
+
+func (e *Engine) resolveTargetPKColumns(mapping entity.TableMapping) []string {
+	if table, ok := e.targetTables[mapping.TargetTable]; ok && len(table.PrimaryKey) > 0 {
+		return append([]string(nil), table.PrimaryKey...)
+	}
+	if pkColumns := e.targetPKs[mapping.TargetTable]; len(pkColumns) > 0 {
+		return append([]string(nil), pkColumns...)
+	}
+	return nil
+}
+
+func (e *Engine) resolvePKGenerationStrategy(tableName, columnName, dataType string) string {
+	if tableName != "" && columnName != "" {
+		if strategy, ok := e.columnGeneration[tableName+"."+columnName]; ok {
+			return strategy
+		}
+	}
+	if isUUIDType(dataType) {
+		return "uuidv7"
 	}
 	return ""
+}
+
+func (e *Engine) canPreserveOriginPK(
+	mapping entity.TableMapping,
+	originPKColumns []string,
+	targetPKColumns []string,
+	targetPKColumn string,
+	pkGenerationStrategy string,
+) bool {
+	if len(originPKColumns) == 0 || len(targetPKColumns) == 0 || len(originPKColumns) != len(targetPKColumns) {
+		return false
+	}
+	if pkHasMismatch(mapping, originPKColumns) {
+		return false
+	}
+
+	originPKSet := make(map[string]bool, len(originPKColumns))
+	targetPKSet := make(map[string]bool, len(targetPKColumns))
+	for _, column := range originPKColumns {
+		originPKSet[column] = true
+	}
+	for _, column := range targetPKColumns {
+		targetPKSet[column] = true
+	}
+
+	mappedOriginPKs := make(map[string]bool, len(originPKColumns))
+	mappedTargetPKs := make(map[string]bool, len(targetPKColumns))
+	for _, cm := range mapping.ColumnMappings {
+		if !originPKSet[cm.OriginColumn] {
+			continue
+		}
+		if !targetPKSet[cm.TargetColumn] {
+			return false
+		}
+		mappedOriginPKs[cm.OriginColumn] = true
+		mappedTargetPKs[cm.TargetColumn] = true
+	}
+
+	if len(mappedOriginPKs) != len(originPKColumns) || len(mappedTargetPKs) != len(targetPKColumns) {
+		return false
+	}
+	if len(targetPKColumns) == 1 {
+		return targetPKColumn != "" && pkGenerationStrategy == ""
+	}
+
+	for _, column := range targetPKColumns {
+		if strings.TrimSpace(e.columnGeneration[mapping.TargetTable+"."+column]) != "" {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (e *Engine) shouldSkipRow(row map[string]interface{}, mapping entity.TableMapping) bool {
@@ -479,28 +885,44 @@ func (e *Engine) log(level, table string, row int64, message string) {
 	})
 }
 
-func isDuplicateKeyError(err error) bool {
-	msg := err.Error()
-	// PostgreSQL: "duplicate key value violates unique constraint"
-	// MySQL: "Duplicate entry ... for key" or error code 1062
-	return strings.Contains(msg, "duplicate key") ||
-		strings.Contains(msg, "Duplicate entry") ||
-		strings.Contains(msg, "Error 1062")
+func shouldGeneratePKInApp(strategy string) bool {
+	switch strings.ToLower(strings.TrimSpace(strategy)) {
+	case "uuidv4", "uuidv7":
+		return true
+	default:
+		return false
+	}
 }
 
-func toInt64(v interface{}) (int64, bool) {
-	switch val := v.(type) {
-	case int64:
-		return val, true
-	case int:
-		return int64(val), true
-	case int32:
-		return int64(val), true
-	case float64:
-		return int64(val), true
-	case string:
-		return 0, false
-	default:
-		return 0, false
+// pkHasMismatch returns true if any origin PK column is mapped with HasMismatch == true.
+func pkHasMismatch(mapping entity.TableMapping, pkColumns []string) bool {
+	pkSet := make(map[string]bool, len(pkColumns))
+	for _, col := range pkColumns {
+		pkSet[col] = true
 	}
+	for _, cm := range mapping.ColumnMappings {
+		if pkSet[cm.OriginColumn] && cm.HasMismatch {
+			return true
+		}
+	}
+	return false
+}
+
+func newGeneratedPK(strategy string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(strategy)) {
+	case "uuidv4":
+		return uuid.NewString(), nil
+	case "uuidv7":
+		value, err := uuid.NewV7()
+		if err != nil {
+			return "", err
+		}
+		return value.String(), nil
+	default:
+		return "", fmt.Errorf("unsupported generation strategy %q", strategy)
+	}
+}
+
+func isUUIDType(dataType string) bool {
+	return strings.ToLower(strings.TrimSpace(dataType)) == "uuid"
 }
