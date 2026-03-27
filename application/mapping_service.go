@@ -90,14 +90,35 @@ func (s *MappingService) AutoMapColumns(
 
 	for _, oc := range originTable.Columns {
 		if tc, ok := targetByName[toLower(oc.Name)]; ok {
-			cm := entity.ColumnMapping{
-				OriginColumn: oc.Name,
-				TargetColumn: tc.Name,
-				OriginType:   oc.DataType,
-				TargetType:   tc.DataType,
-				HasMismatch:  rule.DetectMismatch(oc.DataType, tc.DataType),
-			}
-			mappings = append(mappings, cm)
+			mappings = append(mappings, buildColumnMapping(oc, tc))
+		}
+	}
+
+	return mappings
+}
+
+func (s *MappingService) AutoMapColumnsFromDraft(
+	originTable entity.TableInfo,
+	targetTable entity.TargetTableDraft,
+) []entity.ColumnMapping {
+	var mappings []entity.ColumnMapping
+
+	targetByName := make(map[string]entity.TargetColumnDraft)
+	targetByOriginName := make(map[string]entity.TargetColumnDraft)
+	for _, c := range targetTable.Columns {
+		targetByName[toLower(c.Name)] = c
+		if c.OriginName != "" {
+			targetByOriginName[toLower(c.OriginName)] = c
+		}
+	}
+
+	for _, oc := range originTable.Columns {
+		if tc, ok := targetByName[toLower(oc.Name)]; ok {
+			mappings = append(mappings, buildDraftColumnMapping(oc, tc))
+			continue
+		}
+		if tc, ok := targetByOriginName[toLower(oc.Name)]; ok {
+			mappings = append(mappings, buildDraftColumnMapping(oc, tc))
 		}
 	}
 
@@ -173,6 +194,44 @@ func (s *MappingService) AutoMapTables(
 	return mappings
 }
 
+func (s *MappingService) AutoMapTablesFromDraft(
+	origin *entity.SchemaInfo,
+	draft entity.TargetSchemaDraft,
+) []entity.TableMapping {
+	targetByNorm := make(map[string]entity.TargetTableDraft)
+	targetByOriginName := make(map[string]entity.TargetTableDraft)
+	for _, t := range draft.Tables {
+		targetByNorm[normalizeTableName(t.Name)] = t
+		if t.OriginName != "" {
+			targetByOriginName[toLower(t.OriginName)] = t
+		}
+	}
+
+	var mappings []entity.TableMapping
+	for _, ot := range origin.Tables {
+		normOrigin := normalizeTableName(ot.Name)
+		if tt, ok := targetByNorm[normOrigin]; ok {
+			mappings = append(mappings, entity.TableMapping{
+				ID:             fmt.Sprintf("%s->%s", ot.Name, tt.Name),
+				OriginTable:    ot.Name,
+				TargetTable:    tt.Name,
+				ColumnMappings: s.AutoMapColumnsFromDraft(ot, tt),
+			})
+			continue
+		}
+		if tt, ok := targetByOriginName[toLower(ot.Name)]; ok {
+			mappings = append(mappings, entity.TableMapping{
+				ID:             fmt.Sprintf("%s->%s", ot.Name, tt.Name),
+				OriginTable:    ot.Name,
+				TargetTable:    tt.Name,
+				ColumnMappings: s.AutoMapColumnsFromDraft(ot, tt),
+			})
+		}
+	}
+
+	return mappings
+}
+
 var tablePrefixes = []string{"empresa_", "tbl_", "tb_", "t_"}
 
 func normalizeTableName(name string) string {
@@ -219,4 +278,34 @@ func toLower(s string) string {
 		result[i] = c
 	}
 	return string(result)
+}
+
+func buildColumnMapping(origin, target entity.ColumnInfo) entity.ColumnMapping {
+	return entity.ColumnMapping{
+		OriginColumn: origin.Name,
+		TargetColumn: target.Name,
+		OriginType:   origin.DataType,
+		TargetType:   target.DataType,
+		HasMismatch:  detectColumnMismatch(origin, target),
+	}
+}
+
+func buildDraftColumnMapping(origin entity.ColumnInfo, target entity.TargetColumnDraft) entity.ColumnMapping {
+	return buildColumnMapping(origin, entity.ColumnInfo{
+		Name:            target.Name,
+		DataType:        target.DataType,
+		EnumType:        target.EnumType,
+		IsNullable:      target.IsNullable,
+		IsPrimaryKey:    target.IsPrimaryKey,
+		IsAutoIncrement: target.AutoIncrement,
+		DefaultValue:    target.DefaultValue,
+		OrdinalPos:      target.OrdinalPos,
+	})
+}
+
+func detectColumnMismatch(origin, target entity.ColumnInfo) bool {
+	if origin.EnumType != "" && target.EnumType != "" {
+		return false
+	}
+	return rule.DetectMismatch(origin.DataType, target.DataType)
 }

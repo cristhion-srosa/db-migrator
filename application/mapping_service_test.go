@@ -177,6 +177,55 @@ func TestAutoMapColumns_WithMismatch(t *testing.T) {
 	assert.True(t, mappings[0].HasMismatch)
 }
 
+func TestAutoMapColumns_TreatsEnumPairsAsCompatible(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := entity.TableInfo{
+		Columns: []entity.ColumnInfo{
+			{Name: "status", DataType: "enum", EnumType: "users_status_enum"},
+		},
+	}
+	target := entity.TableInfo{
+		Columns: []entity.ColumnInfo{
+			{Name: "status", DataType: "enum", EnumType: "users_status_enum"},
+		},
+	}
+
+	mappings := svc.AutoMapColumns(origin, target)
+
+	require.Len(t, mappings, 1)
+	assert.False(t, mappings[0].HasMismatch)
+}
+
+func TestAutoMapColumnsFromDraft_UsesOriginNamesForNormalizedColumns(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := entity.TableInfo{
+		Columns: []entity.ColumnInfo{
+			{
+				Name:     "empresa_configuracao_form_tipo_id_empresa_configuracao_form_tipo",
+				DataType: "int",
+			},
+		},
+	}
+	target := entity.TargetTableDraft{
+		Columns: []entity.TargetColumnDraft{
+			{
+				Name:       "empresa_configuracao_form_tipo_id_empresa_configuracao_form_tip",
+				OriginName: "empresa_configuracao_form_tipo_id_empresa_configuracao_form_tipo",
+				DataType:   "integer",
+			},
+		},
+	}
+
+	mappings := svc.AutoMapColumnsFromDraft(origin, target)
+
+	require.Len(t, mappings, 1)
+	assert.Equal(t, "empresa_configuracao_form_tipo_id_empresa_configuracao_form_tipo", mappings[0].OriginColumn)
+	assert.Equal(t, "empresa_configuracao_form_tipo_id_empresa_configuracao_form_tip", mappings[0].TargetColumn)
+	assert.False(t, mappings[0].HasMismatch)
+}
+
 func TestAutoMapTables_MatchesByNormalizedName(t *testing.T) {
 	svc := NewMappingService()
 
@@ -242,6 +291,40 @@ func TestAutoMapTables_CaseInsensitive(t *testing.T) {
 
 	mappings := svc.AutoMapTables(origin, target)
 	require.Len(t, mappings, 1)
+}
+
+func TestAutoMapTablesFromDraft_UsesOriginNamesForNormalizedTables(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{
+				Name: "empresa_configuracao_form_tipo_referencia_extremamente_grande_para_postgres",
+				Columns: []entity.ColumnInfo{
+					{Name: "id", DataType: "int"},
+				},
+			},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "empresa_configuracao_form_tipo_referencia_extremamente_gran",
+				OriginName: "empresa_configuracao_form_tipo_referencia_extremamente_grande_para_postgres",
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", OriginName: "id", DataType: "integer"},
+				},
+			},
+		},
+	}
+
+	mappings := svc.AutoMapTablesFromDraft(origin, draft)
+
+	require.Len(t, mappings, 1)
+	assert.Equal(t, "empresa_configuracao_form_tipo_referencia_extremamente_grande_para_postgres", mappings[0].OriginTable)
+	assert.Equal(t, "empresa_configuracao_form_tipo_referencia_extremamente_gran", mappings[0].TargetTable)
+	require.Len(t, mappings[0].ColumnMappings, 1)
+	assert.Equal(t, "id", mappings[0].ColumnMappings[0].TargetColumn)
 }
 
 func TestAutoMapTables_NoFalseMatches(t *testing.T) {
