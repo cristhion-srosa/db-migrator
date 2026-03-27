@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ConnectionForm from '../components/ConnectionForm.vue'
 import { useConnection } from '../composables/useConnection'
+import { useLocale } from '../composables/useLocale'
 import { useSchema } from '../composables/useSchema'
 import { ConnectOrigin, ConnectTarget, GetOriginSchema, GetTargetColumnTypeOptions, GetTargetSchema, GetTargetSchemaDraft } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
@@ -19,6 +20,7 @@ const {
   setDraftTargetSchema,
   setTargetColumnTypeOptions,
 } = useSchema()
+const { t, formatNumber } = useLocale()
 
 const emit = defineEmits<{
   next: []
@@ -40,7 +42,7 @@ async function connectOrigin(cfg: entity.ConnectionConfig) {
     const schema = await GetOriginSchema()
     originSchema.value = schema
   } catch (e: any) {
-    originError.value = `Schema fetch failed: ${e.toString()}`
+    originError.value = t('connectionPage.schemaFetchFailed', { error: e.toString() })
   } finally {
     originLoading.value = false
   }
@@ -69,7 +71,7 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
     setDraftTargetSchema(draftSchema)
     setTargetColumnTypeOptions(columnTypeOptions || [])
   } catch (e: any) {
-    targetError.value = `Schema fetch failed: ${e.toString()}`
+    targetError.value = t('connectionPage.schemaFetchFailed', { error: e.toString() })
     setTargetColumnTypeOptions([])
   } finally {
     targetLoading.value = false
@@ -79,19 +81,19 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
 
 <template>
   <div class="connection-page">
-    <h2>Database Connections</h2>
-    <p class="subtitle">Connect to your origin and target databases</p>
+    <h2>{{ t('connectionPage.title') }}</h2>
+    <p class="subtitle">{{ t('connectionPage.subtitle') }}</p>
 
     <div class="connections">
       <ConnectionForm
-        label="Origin Database"
+        :label="t('connectionPage.originDatabase')"
         :connected="originConnected"
         :error="originError"
         :loading="originLoading"
         @connect="connectOrigin"
       />
       <ConnectionForm
-        label="Target Database"
+        :label="t('connectionPage.targetDatabase')"
         :connected="targetConnected"
         :error="targetError"
         :loading="targetLoading"
@@ -100,13 +102,13 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
     </div>
 
     <div class="schema-info" v-if="originConnected && originSchema">
-      <span>Origin: {{ originSchema.tables?.length || 0 }} tables found</span>
+      <span>{{ t('connectionPage.originTablesFound', { count: formatNumber(originSchema.tables?.length || 0) }) }}</span>
     </div>
     <div class="schema-info" v-if="targetConnected && liveTargetSchema">
-      <span>Target: {{ liveTargetSchema.tables?.length || 0 }} tables found</span>
+      <span>{{ t('connectionPage.targetTablesFound', { count: formatNumber(liveTargetSchema.tables?.length || 0) }) }}</span>
     </div>
     <div class="schema-info" v-if="targetConnected && draftTargetSchema">
-      <span>Draft target schema ready: {{ draftTargetSchema.tables?.length || 0 }} editable tables</span>
+      <span>{{ t('connectionPage.draftTargetReady', { count: formatNumber(draftTargetSchema.tables?.length || 0) }) }}</span>
     </div>
 
     <button
@@ -114,7 +116,7 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
       @click="emit('next')"
       class="btn-next"
     >
-      Next: Map Tables →
+      {{ t('connectionPage.next') }}
     </button>
   </div>
 </template>

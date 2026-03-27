@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useConfig } from '../composables/useConfig'
+import { useLocale } from '../composables/useLocale'
 import { useTheme } from '../composables/useTheme'
 
 const emit = defineEmits<{ close: [] }>()
 const { config } = useConfig()
+const { locale, languageOptions, t } = useLocale()
 const { theme, toggleTheme } = useTheme()
 </script>
 
@@ -11,16 +13,34 @@ const { theme, toggleTheme } = useTheme()
   <div class="overlay" @click.self="emit('close')">
     <aside class="panel">
       <div class="panel-header">
-        <h3>Settings</h3>
+        <h3>{{ t('settings.title') }}</h3>
         <button class="btn-close" @click="emit('close')">&times;</button>
       </div>
 
       <div class="panel-body">
+        <div class="field-row">
+          <label class="field-info">
+            <span class="field-label">{{ t('settings.language.label') }}</span>
+            <span class="field-desc">
+              {{ t('settings.language.description') }}
+            </span>
+          </label>
+          <select v-model="locale" class="field-input">
+            <option
+              v-for="option in languageOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}
+            </option>
+          </select>
+        </div>
+
         <label class="toggle-row">
           <span class="toggle-info">
-            <span class="toggle-label">Light mode</span>
+            <span class="toggle-label">{{ t('settings.theme.label') }}</span>
             <span class="toggle-desc">
-              Switch between dark and light color themes.
+              {{ t('settings.theme.description') }}
             </span>
           </span>
           <input
@@ -35,12 +55,9 @@ const { theme, toggleTheme } = useTheme()
 
         <label class="toggle-row">
           <span class="toggle-info">
-            <span class="toggle-label">Wrap migration in transaction</span>
+            <span class="toggle-label">{{ t('settings.wrapInTransaction.label') }}</span>
             <span class="toggle-desc">
-              Recommended. Wraps the entire migration in a single transaction.
-              If any step fails or you cancel the migration, all changes to the
-              target database are rolled back, leaving it unchanged.
-              Uses more memory on the database server for large migrations.
+              {{ t('settings.wrapInTransaction.description') }}
             </span>
           </span>
           <input
@@ -52,13 +69,9 @@ const { theme, toggleTheme } = useTheme()
 
         <label class="toggle-row">
           <span class="toggle-info">
-            <span class="toggle-label">Preserve origin IDs</span>
+            <span class="toggle-label">{{ t('settings.preserveOriginIds.label') }}</span>
             <span class="toggle-desc">
-              When enabled, rows migrated from a single origin table keep
-              their original primary key values in the target. Disabled by
-              default. Automatically regenerates IDs when multiple origin
-              tables merge into one target, when the primary key column type
-              differs, or when a UUID generation strategy is configured.
+              {{ t('settings.preserveOriginIds.description') }}
             </span>
           </span>
           <input
@@ -70,11 +83,9 @@ const { theme, toggleTheme } = useTheme()
 
         <div class="field-row">
           <label class="field-info">
-            <span class="field-label">Fetch batch size</span>
+            <span class="field-label">{{ t('settings.fetchBatchSize.label') }}</span>
             <span class="field-desc">
-              Rows read from the origin database per round trip. Increasing
-              reduces network round trips but uses more memory. Decreasing uses
-              less memory but is slower.
+              {{ t('settings.fetchBatchSize.description') }}
             </span>
           </label>
           <input
@@ -87,11 +98,9 @@ const { theme, toggleTheme } = useTheme()
 
         <div class="field-row">
           <label class="field-info">
-            <span class="field-label">Insert batch size</span>
+            <span class="field-label">{{ t('settings.insertBatchSize.label') }}</span>
             <span class="field-desc">
-              Rows written to the target database per statement. Increasing is
-              faster but uses more memory and creates larger transactions.
-              Decreasing is safer for tables with large rows.
+              {{ t('settings.insertBatchSize.description') }}
             </span>
           </label>
           <input

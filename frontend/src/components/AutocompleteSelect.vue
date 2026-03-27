@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useLocale } from '../composables/useLocale'
 
 export interface SelectOption {
   value: string
@@ -22,6 +23,7 @@ const query = ref('')
 const open = ref(false)
 const highlightIndex = ref(0)
 const inputRef = ref<HTMLInputElement>()
+const { t } = useLocale()
 
 const selectedLabel = computed(() => {
   const opt = props.options.find(o => o.value === props.modelValue)
@@ -125,7 +127,7 @@ function onKeydown(e: KeyboardEvent) {
       </div>
     </div>
     <div v-if="open && filtered.length === 0" class="dropdown">
-      <div class="no-results">No matches</div>
+      <div class="no-results">{{ t('autocompleteSelect.noMatches') }}</div>
     </div>
   </div>
 </template>

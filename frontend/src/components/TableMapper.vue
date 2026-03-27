@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useLocale } from '../composables/useLocale'
 import { entity } from '../../wailsjs/go/models'
 import AutocompleteSelect from './AutocompleteSelect.vue'
 import type { SelectOption } from './AutocompleteSelect.vue'
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 
 const selectedOrigin = ref('')
 const selectedTarget = ref('')
+const { t, formatNumber } = useLocale()
 
 const mappedOriginTables = computed(() =>
   new Set(props.mappings.map(m => m.originTable))
@@ -26,18 +28,18 @@ const mappedOriginTables = computed(() =>
 
 const originOptions = computed<SelectOption[]>(() =>
   props.originTables
-    .filter(t => !mappedOriginTables.value.has(t.name))
-    .map(t => ({
-      value: t.name,
-      label: t.name,
-      detail: `${t.rowCount} rows`,
+    .filter(table => !mappedOriginTables.value.has(table.name))
+    .map(table => ({
+      value: table.name,
+      label: table.name,
+      detail: t('tableMapper.rows', { count: formatNumber(table.rowCount) }),
     }))
 )
 
 const targetOptions = computed<SelectOption[]>(() =>
-  props.targetTables.map(t => ({
-    value: t.name,
-    label: t.name,
+  props.targetTables.map(table => ({
+    value: table.name,
+    label: table.name,
   }))
 )
 
@@ -62,22 +64,22 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
   <div class="table-mapper">
     <div class="add-mapping">
       <div class="select-group">
-        <label>Origin Table</label>
+        <label>{{ t('tableMapper.originTable') }}</label>
         <AutocompleteSelect
           v-model="selectedOrigin"
           :options="originOptions"
-          placeholder="Type to search origin tables..."
+          :placeholder="t('tableMapper.originPlaceholder')"
         />
       </div>
 
       <span class="arrow">→</span>
 
       <div class="select-group">
-        <label>Target Table</label>
+        <label>{{ t('tableMapper.targetTable') }}</label>
         <AutocompleteSelect
           v-model="selectedTarget"
           :options="targetOptions"
-          placeholder="Type to search target tables..."
+          :placeholder="t('tableMapper.targetPlaceholder')"
         />
       </div>
 
@@ -86,24 +88,24 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
         :disabled="!selectedOrigin"
         @click="createTargetFromOrigin"
       >
-        Create Target from Origin
+        {{ t('tableMapper.createTargetFromOrigin') }}
       </button>
     </div>
 
     <div v-if="mappings.length > 0" class="mapping-list">
-      <h4>Table Mappings</h4>
+      <h4>{{ t('tableMapper.mappingsTitle') }}</h4>
       <div v-for="m in mappings" :key="m.id" class="mapping-item">
         <span class="origin">{{ m.originTable }}</span>
         <span class="arrow">→</span>
         <span class="target">{{ m.targetTable }}</span>
-        <span class="col-count">{{ m.columnMappings.length }} columns mapped</span>
-        <button @click="emit('edit', m.targetTable)" class="btn-edit">Edit Target</button>
-        <button @click="emit('remove', m.id)" class="btn-remove">Remove</button>
+        <span class="col-count">{{ t('tableMapper.columnsMapped', { count: formatNumber(m.columnMappings.length) }) }}</span>
+        <button @click="emit('edit', m.targetTable)" class="btn-edit">{{ t('tableMapper.editTarget') }}</button>
+        <button @click="emit('remove', m.id)" class="btn-remove">{{ t('common.remove') }}</button>
       </div>
     </div>
 
     <div v-else class="empty-state">
-      No table mappings yet. Select origin and target tables above.
+      {{ t('tableMapper.empty') }}
     </div>
   </div>
 </template>

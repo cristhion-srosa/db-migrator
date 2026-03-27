@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useLocale } from '../composables/useLocale'
 import { entity } from '../../wailsjs/go/models'
 
 const props = defineProps<{
@@ -12,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   connect: [config: entity.ConnectionConfig]
 }>()
+const { t } = useLocale()
 
 const config = ref(new entity.ConnectionConfig({
   host: 'localhost',
@@ -40,11 +42,11 @@ function onSubmit() {
     <h3>{{ label }}</h3>
 
     <div class="status-badge" :class="connected ? 'connected' : ''">
-      {{ connected ? 'Connected' : 'Not connected' }}
+      {{ connected ? t('connectionForm.connected') : t('connectionForm.notConnected') }}
     </div>
 
     <div class="form-group">
-      <label>Driver</label>
+      <label>{{ t('connectionForm.driver') }}</label>
       <select v-model="config.driver" @change="onDriverChange">
         <option value="mysql">MySQL</option>
         <option value="postgres">PostgreSQL</option>
@@ -52,34 +54,34 @@ function onSubmit() {
     </div>
 
     <div class="form-group">
-      <label>Host</label>
+      <label>{{ t('connectionForm.host') }}</label>
       <input v-model="config.host" type="text" placeholder="localhost" />
     </div>
 
     <div class="form-group">
-      <label>Port</label>
+      <label>{{ t('connectionForm.port') }}</label>
       <input v-model.number="config.port" type="number" />
     </div>
 
     <div class="form-group">
-      <label>User</label>
+      <label>{{ t('connectionForm.user') }}</label>
       <input v-model="config.user" type="text" placeholder="root" />
     </div>
 
     <div class="form-group">
-      <label>Password</label>
+      <label>{{ t('connectionForm.password') }}</label>
       <input v-model="config.password" type="password" />
     </div>
 
     <div class="form-group">
-      <label>Database</label>
+      <label>{{ t('connectionForm.database') }}</label>
       <input v-model="config.database" type="text" placeholder="mydb" />
     </div>
 
     <div v-if="error" class="error-message">{{ error }}</div>
 
     <button @click="onSubmit" :disabled="loading || connected" class="btn-connect">
-      {{ loading ? 'Connecting...' : connected ? 'Connected' : 'Connect' }}
+      {{ loading ? t('connectionForm.connecting') : connected ? t('connectionForm.connected') : t('connectionForm.connect') }}
     </button>
   </div>
 </template>

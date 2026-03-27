@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import TableMapper from '../components/TableMapper.vue'
 import TargetTableEditor from '../components/TargetTableEditor.vue'
+import { useLocale } from '../composables/useLocale'
 import { useSchema } from '../composables/useSchema'
 import { useMapping } from '../composables/useMapping'
 import { AutoCreateMissingSameNameTables, AutoMapColumns, AutoMapTables, CloneOriginTableDraft } from '../../wailsjs/go/main/MigratorService'
@@ -9,6 +10,7 @@ import { entity } from '../../wailsjs/go/models'
 
 const { originSchema, draftTargetSchema, targetColumnTypeOptions, setDraftTargetSchema, replaceDraftTable } = useSchema()
 const { tableMappings, addTableMapping, removeTableMapping, renameTargetTable, renameTargetColumn } = useMapping()
+const { t } = useLocale()
 
 const emit = defineEmits<{
   next: []
@@ -163,15 +165,15 @@ function buildColumnRenameMap(previous: entity.TargetTableDraft, next: entity.Ta
 
 <template>
   <div class="table-mapping-page">
-    <h2>Table Mappings</h2>
-    <p class="subtitle">Map origin tables to target tables. Multiple origin tables can map to the same target.</p>
+    <h2>{{ t('tableMappingPage.title') }}</h2>
+    <p class="subtitle">{{ t('tableMappingPage.subtitle') }}</p>
 
     <div class="bulk-actions">
       <button @click="onAutoMapTables" :disabled="autoMapLoading" class="btn-automap">
-        {{ autoMapLoading ? 'Mapping...' : 'Auto-map Tables' }}
+        {{ autoMapLoading ? t('tableMappingPage.autoMapLoading') : t('tableMappingPage.autoMap') }}
       </button>
       <button @click="onAutoCreateSameNameTables" :disabled="autoCreateLoading" class="btn-automap btn-secondary">
-        {{ autoCreateLoading ? 'Creating...' : 'Auto-create Missing Same-Name Tables' }}
+        {{ autoCreateLoading ? t('tableMappingPage.autoCreateLoading') : t('tableMappingPage.autoCreate') }}
       </button>
     </div>
 
@@ -195,13 +197,13 @@ function buildColumnRenameMap(previous: entity.TargetTableDraft, next: entity.Ta
     />
 
     <div class="actions">
-      <button @click="emit('back')" class="btn-back">← Back</button>
+      <button @click="emit('back')" class="btn-back">{{ t('tableMappingPage.back') }}</button>
       <button
         @click="emit('next')"
         :disabled="tableMappings.length === 0"
         class="btn-next"
       >
-        Next: Map Columns →
+        {{ t('tableMappingPage.next') }}
       </button>
     </div>
   </div>

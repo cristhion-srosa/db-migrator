@@ -2,6 +2,7 @@
 import { ref, computed, onUnmounted } from 'vue'
 import TransformRuleEditor from '../components/TransformRuleEditor.vue'
 import LogPanel from '../components/LogPanel.vue'
+import { useLocale } from '../composables/useLocale'
 import { useMapping } from '../composables/useMapping'
 import { useSchema } from '../composables/useSchema'
 import { useMigration } from '../composables/useMigration'
@@ -11,6 +12,7 @@ import { entity } from '../../wailsjs/go/models'
 const { tableMappings, updateTableMapping } = useMapping()
 const { draftTargetSchema } = useSchema()
 const { logs, clearLogs, subscribeRuntimeEvents, disposeRuntimeEvents } = useMigration()
+const { t, formatNumber } = useLocale()
 
 const emit = defineEmits<{
   next: []
@@ -91,20 +93,20 @@ async function runDataValidation() {
 }
 
 function issueLabel(issue: entity.ValidationIssue): string {
-  const count = issue.affectedRows.toLocaleString()
+  const count = formatNumber(issue.affectedRows)
   switch (issue.issueType) {
     case 'null_not_null':
-      return `${count} rows with NULL in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (NOT NULL constraint)`
+      return t('transformRulesPage.issueLabels.nullNotNull', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
     case 'zero_date':
-      return `${count} rows with zero date in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn}`
+      return t('transformRulesPage.issueLabels.zeroDate', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
     case 'empty_numeric':
-      return `${count} rows with empty string in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (numeric target)`
+      return t('transformRulesPage.issueLabels.emptyNumeric', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
     case 'type_mismatch':
-      return `${count} rows in ${issue.originTable}.${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (type mismatch, no rules)`
+      return t('transformRulesPage.issueLabels.typeMismatch', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
     case 'unique_violation':
-      return `${count} duplicate values across ${issue.originTable} on ${issue.originColumn} → ${issue.targetTable}.${issue.targetColumn} (unique constraint)`
+      return t('transformRulesPage.issueLabels.uniqueViolation', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
     default:
-      return `${count} rows with issues in ${issue.originTable}.${issue.originColumn}`
+      return t('transformRulesPage.issueLabels.fallback', { count, originTable: issue.originTable, originColumn: issue.originColumn })
   }
 }
 
@@ -145,13 +147,13 @@ onUnmounted(() => {
 
 <template>
   <div class="transform-rules-page">
-    <h2>Transforms & Validation</h2>
-    <p class="subtitle">Configure transform rules for type mismatches and validate data compatibility.</p>
+    <h2>{{ t('transformRulesPage.title') }}</h2>
+    <p class="subtitle">{{ t('transformRulesPage.subtitle') }}</p>
 
     <!-- Section 1: Transform Rules -->
     <div v-if="mismatchedMappings.length > 0" class="section">
-      <h3>Transform Rules</h3>
-      <p class="section-subtitle">Define rules to convert values between incompatible column types.</p>
+      <h3>{{ t('transformRulesPage.transformRulesTitle') }}</h3>
+      <p class="section-subtitle">{{ t('transformRulesPage.transformRulesSubtitle') }}</p>
 
       <div v-for="mm in mismatchedMappings" :key="`${mm.mappingId}-${mm.colIndex}`" class="card">
         <div class="card-header">
@@ -166,19 +168,19 @@ onUnmounted(() => {
 
     <!-- Section 2: Data Validation -->
     <div class="section">
-      <h3>Data Validation</h3>
-      <p class="section-subtitle">Check origin data for issues that may cause migration failures.</p>
+      <h3>{{ t('transformRulesPage.dataValidationTitle') }}</h3>
+      <p class="section-subtitle">{{ t('transformRulesPage.dataValidationSubtitle') }}</p>
 
       <button
         v-if="!validatingData && !validationRun"
         @click="runDataValidation"
         class="btn-validate"
       >
-        Validate Data
+        {{ t('transformRulesPage.validateData') }}
       </button>
 
       <div v-if="validatingData" class="validating">
-        Validating data compatibility...
+        {{ t('transformRulesPage.validating') }}
       </div>
 
       <div v-if="dataIssues.length > 0 && !issuesResolved" class="issues-container">
@@ -189,42 +191,42 @@ onUnmounted(() => {
               @click="setResolution(idx, 'skip')"
               :class="{ active: issue.resolution === 'skip' }"
               class="btn-action"
-            >Skip rows</button>
+            >{{ t('transformRulesPage.issueActions.skipRows') }}</button>
             <button
               @click="setResolution(idx, 'default')"
               :class="{ active: issue.resolution === 'default' }"
               class="btn-action"
-            >Set default</button>
+            >{{ t('transformRulesPage.issueActions.setDefault') }}</button>
             <button
               v-if="showNullOption(issue)"
               @click="setResolution(idx, 'null')"
               :class="{ active: issue.resolution === 'null' }"
               class="btn-action"
-            >Convert to NULL</button>
+            >{{ t('transformRulesPage.issueActions.convertToNull') }}</button>
             <button
               @click="setResolution(idx, 'ignore')"
               :class="{ active: issue.resolution === 'ignore' }"
               class="btn-action btn-ignore"
-            >Ignore</button>
+            >{{ t('transformRulesPage.issueActions.ignore') }}</button>
           </div>
           <div v-if="issue.resolution === 'default'" class="default-input">
             <input
               v-model="issue.defaultValue"
-              placeholder="Default value"
+              :placeholder="t('transformRulesPage.defaultValuePlaceholder')"
               class="value-input"
             />
           </div>
         </div>
 
-        <button @click="applyResolutions" class="btn-apply">Apply Resolutions</button>
+        <button @click="applyResolutions" class="btn-apply">{{ t('transformRulesPage.issueActions.applyResolutions') }}</button>
       </div>
 
       <div v-if="validationRun && dataIssues.length === 0 && !validatingData" class="validation-ok">
-        No data issues found.
+        {{ t('transformRulesPage.noIssues') }}
       </div>
 
       <div v-if="issuesResolved" class="validation-ok">
-        Resolutions applied.
+        {{ t('transformRulesPage.resolutionsApplied') }}
       </div>
 
       <LogPanel v-if="logs.length > 0" :logs="logs" />
@@ -232,13 +234,13 @@ onUnmounted(() => {
 
     <!-- Navigation -->
     <div class="actions">
-      <button @click="emit('back')" class="btn-back">← Back</button>
+      <button @click="emit('back')" class="btn-back">{{ t('transformRulesPage.back') }}</button>
       <button
         @click="emit('next')"
         :disabled="!canProceed"
         class="btn-next"
       >
-        Next: Migrate →
+        {{ t('transformRulesPage.next') }}
       </button>
     </div>
   </div>

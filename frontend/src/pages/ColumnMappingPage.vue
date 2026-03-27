@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import ColumnMapper from '../components/ColumnMapper.vue'
 import TargetTableEditor from '../components/TargetTableEditor.vue'
+import { useLocale } from '../composables/useLocale'
 import { useSchema } from '../composables/useSchema'
 import { useMapping } from '../composables/useMapping'
 import { AutoMapColumns, CloneOriginColumnDraft, DetectTypeMismatches } from '../../wailsjs/go/main/MigratorService'
@@ -9,6 +10,7 @@ import { entity } from '../../wailsjs/go/models'
 
 const { originSchema, draftTargetSchema, targetColumnTypeOptions, addDraftColumn, replaceDraftTable } = useSchema()
 const { tableMappings, updateTableMapping, renameTargetTable, renameTargetColumn } = useMapping()
+const { t } = useLocale()
 
 const emit = defineEmits<{
   next: []
@@ -135,8 +137,8 @@ function buildColumnRenameMap(previous: entity.TargetTableDraft, next: entity.Ta
 
 <template>
   <div class="column-mapping-page">
-    <h2>Column Mappings</h2>
-    <p class="subtitle">Map columns for each table pair. Use Auto-map for matching column names.</p>
+    <h2>{{ t('columnMappingPage.title') }}</h2>
+    <p class="subtitle">{{ t('columnMappingPage.subtitle') }}</p>
 
     <ColumnMapper
       v-for="m in tableMappings"
@@ -162,8 +164,8 @@ function buildColumnRenameMap(previous: entity.TargetTableDraft, next: entity.Ta
     />
 
     <div class="actions">
-      <button @click="emit('back')" class="btn-back">← Back</button>
-      <button @click="emit('next')" class="btn-next">Next: Review →</button>
+      <button @click="emit('back')" class="btn-back">{{ t('columnMappingPage.back') }}</button>
+      <button @click="emit('next')" class="btn-next">{{ t('columnMappingPage.next') }}</button>
     </div>
   </div>
 </template>

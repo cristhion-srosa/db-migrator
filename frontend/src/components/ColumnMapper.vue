@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useLocale } from '../composables/useLocale'
 import { entity } from '../../wailsjs/go/models'
 import AutocompleteSelect from './AutocompleteSelect.vue'
 import type { SelectOption } from './AutocompleteSelect.vue'
@@ -22,6 +23,7 @@ const emit = defineEmits<{
 const collapsed = ref(false)
 const selectedOriginCol = ref('')
 const selectedTargetCol = ref('')
+const { t, formatNumber } = useLocale()
 
 const mappedOriginCols = computed(() =>
   new Set(props.columnMappings.map(m => m.originColumn))
@@ -95,22 +97,22 @@ function createTargetColumnFromOrigin() {
         <span class="toggle-arrow">{{ collapsed ? '>' : 'v' }}</span>
         <h4>{{ originTable }} → {{ targetTable }}</h4>
         <span class="summary">
-          {{ columnMappings.length }} columns
-          <span v-if="mismatchCount > 0" class="mismatch-count">{{ mismatchCount }} mismatches</span>
+          {{ t('columnMapper.columns', { count: formatNumber(columnMappings.length) }) }}
+          <span v-if="mismatchCount > 0" class="mismatch-count">{{ t('columnMapper.mismatches', { count: formatNumber(mismatchCount) }) }}</span>
         </span>
       </div>
-      <button @click.stop="emit('autoMap')" class="btn-auto">Auto-map</button>
+      <button @click.stop="emit('autoMap')" class="btn-auto">{{ t('columnMapper.autoMap') }}</button>
     </div>
 
     <div v-if="!collapsed" class="mapper-body">
       <div class="target-actions">
-        <button class="btn-secondary" @click="emit('editTargetTable')">Edit Target Table</button>
+        <button class="btn-secondary" @click="emit('editTargetTable')">{{ t('columnMapper.editTargetTable') }}</button>
         <button
           class="btn-secondary"
           :disabled="!selectedOriginCol"
           @click="createTargetColumnFromOrigin"
         >
-          Create Target Column from Origin
+          {{ t('columnMapper.createTargetColumn') }}
         </button>
       </div>
 
@@ -118,13 +120,13 @@ function createTargetColumnFromOrigin() {
         <AutocompleteSelect
           v-model="selectedOriginCol"
           :options="originOptions"
-          placeholder="Origin column..."
+          :placeholder="t('columnMapper.originPlaceholder')"
         />
         <span class="arrow">→</span>
         <AutocompleteSelect
           v-model="selectedTargetCol"
           :options="targetOptions"
-          placeholder="Target column..."
+          :placeholder="t('columnMapper.targetPlaceholder')"
         />
       </div>
 
@@ -132,10 +134,10 @@ function createTargetColumnFromOrigin() {
         <table v-if="columnMappings.length > 0" class="mapping-table">
           <thead>
             <tr>
-              <th>Origin</th>
+              <th>{{ t('columnMapper.headers.origin') }}</th>
               <th></th>
-              <th>Target</th>
-              <th>Status</th>
+              <th>{{ t('columnMapper.headers.target') }}</th>
+              <th>{{ t('columnMapper.headers.status') }}</th>
               <th></th>
             </tr>
           </thead>
@@ -151,9 +153,9 @@ function createTargetColumnFromOrigin() {
                 <span class="col-type">{{ cm.targetType }}</span>
               </td>
               <td>
-                <span v-if="cm.hasMismatch" class="mismatch-badge">Mismatch</span>
+                <span v-if="cm.hasMismatch" class="mismatch-badge">{{ t('columnMapper.mismatch') }}</span>
                 <span v-if="cm.hasMismatch && (cm.transformRules?.length ?? 0) > 0" class="rules-badge">
-                  {{ cm.transformRules?.length ?? 0 }} rules
+                  {{ t('columnMapper.rules', { count: formatNumber(cm.transformRules?.length ?? 0) }) }}
                 </span>
               </td>
               <td>

@@ -2,6 +2,7 @@
 import { computed, ref, onUnmounted } from 'vue'
 import ProgressBar from '../components/ProgressBar.vue'
 import LogPanel from '../components/LogPanel.vue'
+import { useLocale } from '../composables/useLocale'
 import { useMapping } from '../composables/useMapping'
 import { useSchema } from '../composables/useSchema'
 import { useMigration } from '../composables/useMigration'
@@ -13,6 +14,7 @@ const { tableMappings } = useMapping()
 const { draftTargetSchema } = useSchema()
 const { config } = useConfig()
 const { migrationPlan, progress, logs, migrationStatus, addLog, clearLogs, subscribeRuntimeEvents, disposeRuntimeEvents } = useMigration()
+const { t, formatNumber } = useLocale()
 
 const emit = defineEmits<{
   back: []
@@ -69,7 +71,7 @@ async function startMigration() {
       level: 'error',
       table: '',
       row: 0,
-      message: `Migration halted: ${e.toString()}`,
+      message: t('migrationPage.migrationHalted', { error: e.toString() }),
       data: '',
     })
   } finally {
@@ -109,36 +111,36 @@ onUnmounted(() => {
 
 <template>
   <div class="migration-page">
-    <h2>Migration</h2>
+    <h2>{{ t('migrationPage.title') }}</h2>
 
     <div v-if="validationErrors.length > 0" class="validation-errors">
-      <h4>Validation Errors</h4>
+      <h4>{{ t('migrationPage.validationErrors') }}</h4>
       <ul>
         <li v-for="err in validationErrors" :key="err">{{ err }}</li>
       </ul>
-      <button @click="emit('back')" class="btn-back">← Go Back and Fix</button>
+      <button @click="emit('back')" class="btn-back">{{ t('migrationPage.goBackAndFix') }}</button>
     </div>
 
     <div v-else-if="buildError" class="build-error">
-      <p>Failed to build migration plan: {{ buildError }}</p>
-      <button @click="emit('back')" class="btn-back">← Go Back</button>
+      <p>{{ t('migrationPage.failedToBuild', { error: buildError }) }}</p>
+      <button @click="emit('back')" class="btn-back">{{ t('migrationPage.goBack') }}</button>
     </div>
 
     <template v-else-if="migrationPlan">
       <div class="plan-summary">
-        <h3>Migration Plan</h3>
+        <h3>{{ t('migrationPage.planTitle') }}</h3>
         <div v-for="step in migrationPlan.steps" :key="step.order" class="plan-step">
           <span class="step-order">#{{ step.order }}</span>
           <span class="step-tables">{{ step.tableMapping.originTable }} → {{ step.tableMapping.targetTable }}</span>
-          <span class="step-rows">{{ step.originRowCount.toLocaleString() }} rows</span>
-          <span v-if="step.isLargest" class="largest-badge">Keeps IDs</span>
+          <span class="step-rows">{{ t('migrationPage.rows', { count: formatNumber(step.originRowCount) }) }}</span>
+          <span v-if="step.isLargest" class="largest-badge">{{ t('migrationPage.keepsIds') }}</span>
         </div>
       </div>
 
       <div v-if="schemaPlan" class="plan-summary">
-        <h3>Target Schema Review</h3>
+        <h3>{{ t('migrationPage.targetSchemaReview') }}</h3>
         <p class="review-copy">
-          {{ schemaPlan.operations?.length || 0 }} schema operations will run before data migration.
+          {{ t('migrationPage.schemaOperations', { count: formatNumber(schemaPlan.operations?.length || 0) }) }}
         </p>
 
         <div v-if="schemaPlan.warnings?.length" class="schema-warnings">
@@ -155,7 +157,7 @@ onUnmounted(() => {
         </div>
 
         <details v-if="schemaPlan.forwardSQL?.length" class="sql-preview">
-          <summary>Preview SQL</summary>
+          <summary>{{ t('migrationPage.previewSql') }}</summary>
           <pre>{{ schemaPlan.forwardSQL.join('\n') }}</pre>
         </details>
 
@@ -164,11 +166,11 @@ onUnmounted(() => {
           class="btn-approve"
           @click="schemaApproved = true"
         >
-          Approve Target Schema Plan
+          {{ t('migrationPage.approveSchemaPlan') }}
         </button>
 
         <div v-if="schemaApproved && !schemaPlan.blocked" class="schema-approved">
-          Target schema plan approved.
+          {{ t('migrationPage.schemaApproved') }}
         </div>
       </div>
 
@@ -179,24 +181,24 @@ onUnmounted(() => {
           :disabled="!canStart"
           class="btn-start"
         >
-          Start Migration
+          {{ t('migrationPage.startMigration') }}
         </button>
         <button
           v-if="migrationStatus === 'running'"
           @click="cancelMigration"
           class="btn-cancel"
         >
-          Cancel
+          {{ t('migrationPage.cancel') }}
         </button>
         <div v-if="migrationStatus === 'completed'" class="status-complete">
-          Migration completed successfully
+          {{ t('migrationPage.completed') }}
         </div>
         <div v-if="migrationStatus === 'error'" class="error-actions">
-          <p class="status-error">Migration halted with errors. Check logs below.</p>
+          <p class="status-error">{{ t('migrationPage.halted') }}</p>
           <div class="error-buttons">
-            <button @click="retryMigration" class="btn-retry">Retry</button>
-            <button @click="emit('back')" class="btn-go-back">Go Back</button>
-            <button @click="emit('exit')" class="btn-exit">Exit</button>
+            <button @click="retryMigration" class="btn-retry">{{ t('migrationPage.retry') }}</button>
+            <button @click="emit('back')" class="btn-go-back">{{ t('migrationPage.goBack') }}</button>
+            <button @click="emit('exit')" class="btn-exit">{{ t('migrationPage.exit') }}</button>
           </div>
         </div>
       </div>
@@ -210,7 +212,7 @@ onUnmounted(() => {
           @click="emit('back')"
           class="btn-back"
         >
-          ← Back
+          {{ t('migrationPage.back') }}
         </button>
       </div>
     </template>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useLocale } from '../composables/useLocale'
 import type { MigrationProgress } from '../composables/useMigration'
 
 const props = defineProps<{
   progress: MigrationProgress | null
 }>()
+const { t, formatNumber } = useLocale()
 
 const percentage = computed(() => {
   if (!props.progress || props.progress.totalRows === 0) return 0
@@ -16,8 +18,8 @@ const percentage = computed(() => {
   <div class="progress-container" v-if="progress">
     <div class="progress-info">
       <span class="table-name">{{ progress.currentTable }}</span>
-      <span class="step-info">Step {{ progress.currentStep }} / {{ progress.totalSteps }}</span>
-      <span class="row-info">{{ progress.rowsProcessed.toLocaleString() }} / {{ progress.totalRows.toLocaleString() }} rows</span>
+      <span class="step-info">{{ t('progressBar.step', { current: formatNumber(progress.currentStep), total: formatNumber(progress.totalSteps) }) }}</span>
+      <span class="row-info">{{ t('progressBar.rows', { processed: formatNumber(progress.rowsProcessed), total: formatNumber(progress.totalRows) }) }}</span>
     </div>
     <div class="progress-bar">
       <div class="progress-fill" :style="{ width: percentage + '%' }"></div>

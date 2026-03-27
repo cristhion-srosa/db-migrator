@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useLocale } from '../composables/useLocale'
 import { entity } from '../../wailsjs/go/models'
 import { SuggestTransformRules } from '../../wailsjs/go/main/MigratorService'
 
@@ -10,6 +11,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [rules: entity.TransformRule[]]
 }>()
+const { t } = useLocale()
 
 const rules = computed(() => props.columnMapping.transformRules || [])
 
@@ -31,6 +33,25 @@ function updateRule(index: number, field: 'matchType' | 'originValue' | 'targetV
     return r
   })
   emit('update', newRules)
+}
+
+function matchTypeLabel(matchType: string): string {
+  switch (matchType) {
+    case 'convert':
+      return t('transformRuleEditor.matchTypes.convert')
+    case 'exact':
+      return t('transformRuleEditor.matchTypes.exact')
+    case 'prefix':
+      return t('transformRuleEditor.matchTypes.prefix')
+    case 'suffix':
+      return t('transformRuleEditor.matchTypes.suffix')
+    case 'contains':
+      return t('transformRuleEditor.matchTypes.contains')
+    case 'default':
+      return t('transformRuleEditor.matchTypes.default')
+    default:
+      return matchType
+  }
 }
 
 async function suggestRules() {
@@ -56,7 +77,12 @@ const conflicts = computed(() => {
     const existing = seen.get(key)
     if (existing !== undefined && existing !== r.targetValue) {
       conflictMsgs.push(
-        `Conflict: ${r.matchType} "${r.originValue}" maps to both "${existing}" and "${r.targetValue}"`
+        t('transformRuleEditor.conflict', {
+          matchType: matchTypeLabel(r.matchType),
+          originValue: r.originValue,
+          existing,
+          next: r.targetValue,
+        })
       )
     } else {
       seen.set(key, r.targetValue)
@@ -79,31 +105,31 @@ const conflicts = computed(() => {
         {{ columnMapping.targetColumn }}
         <span class="type">({{ columnMapping.targetType }})</span>
       </span>
-      <button @click="suggestRules" class="btn-suggest">Suggest Rules</button>
+      <button @click="suggestRules" class="btn-suggest">{{ t('transformRuleEditor.suggestRules') }}</button>
     </div>
 
     <div v-for="(r, i) in rules" :key="i" class="rule-row">
       <select :value="r.matchType" @change="updateRule(i, 'matchType', ($event.target as HTMLSelectElement).value)">
-        <option value="convert">Convert (auto)</option>
-        <option value="exact">Exact</option>
-        <option value="prefix">Prefix</option>
-        <option value="suffix">Suffix</option>
-        <option value="contains">Contains</option>
-        <option value="default">Default (*)</option>
+        <option value="convert">{{ t('transformRuleEditor.matchTypes.convert') }}</option>
+        <option value="exact">{{ t('transformRuleEditor.matchTypes.exact') }}</option>
+        <option value="prefix">{{ t('transformRuleEditor.matchTypes.prefix') }}</option>
+        <option value="suffix">{{ t('transformRuleEditor.matchTypes.suffix') }}</option>
+        <option value="contains">{{ t('transformRuleEditor.matchTypes.contains') }}</option>
+        <option value="default">{{ t('transformRuleEditor.matchTypes.default') }}</option>
       </select>
 
       <template v-if="r.matchType === 'convert'">
-        <span class="auto-label">Auto-convert to target type</span>
+        <span class="auto-label">{{ t('transformRuleEditor.autoConvert') }}</span>
       </template>
       <template v-else>
         <input
           v-if="r.matchType !== 'default'"
           :value="r.originValue"
           @input="updateRule(i, 'originValue', ($event.target as HTMLInputElement).value)"
-          placeholder="Origin value"
+          :placeholder="t('transformRuleEditor.originValue')"
           class="value-input"
         />
-        <span v-else class="default-label">Any value</span>
+        <span v-else class="default-label">{{ t('transformRuleEditor.anyValue') }}</span>
 
         <span class="arrow">→</span>
 
@@ -111,7 +137,7 @@ const conflicts = computed(() => {
           <input
             :value="r.targetValue"
             @input="updateRule(i, 'targetValue', ($event.target as HTMLInputElement).value)"
-            placeholder="Target value"
+            :placeholder="t('transformRuleEditor.targetValue')"
             class="value-input"
             :class="{ 'is-null': r.targetValue === 'NULL' }"
           />
@@ -119,7 +145,7 @@ const conflicts = computed(() => {
             @click="updateRule(i, 'targetValue', r.targetValue === 'NULL' ? '' : 'NULL')"
             class="btn-null"
             :class="{ active: r.targetValue === 'NULL' }"
-            title="Set value to NULL"
+            :title="t('transformRuleEditor.setNullTitle')"
           >NULL</button>
         </div>
       </template>
@@ -131,7 +157,7 @@ const conflicts = computed(() => {
       <div v-for="c in conflicts" :key="c" class="conflict-msg">{{ c }}</div>
     </div>
 
-    <button @click="addRule" class="btn-add-rule">+ Add Rule</button>
+    <button @click="addRule" class="btn-add-rule">{{ t('transformRuleEditor.addRule') }}</button>
   </div>
 </template>
 

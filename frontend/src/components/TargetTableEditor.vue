@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useLocale } from '../composables/useLocale'
 import { entity } from '../../wailsjs/go/models'
 import AutocompleteSelect from './AutocompleteSelect.vue'
 import type { SelectOption } from './AutocompleteSelect.vue'
@@ -14,6 +15,7 @@ const emit = defineEmits<{
   close: []
   save: [table: entity.TargetTableDraft]
 }>()
+const { t } = useLocale()
 
 const form = ref(cloneTable(props.table))
 
@@ -22,11 +24,11 @@ watch(() => props.table, (value) => {
 }, { deep: true })
 
 const availableColumns = computed(() => (form.value.columns || []).map(column => column.name))
-const generationOptions = [
-  { value: 'uuidv7', label: 'UUID v7 (App)' },
-  { value: 'uuidv4', label: 'UUID v4 (App)' },
-  { value: 'database_default', label: 'Database Default' },
-]
+const generationOptions = computed(() => [
+  { value: 'uuidv7', label: t('targetTableEditor.generationOptions.uuidv7') },
+  { value: 'uuidv4', label: t('targetTableEditor.generationOptions.uuidv4') },
+  { value: 'database_default', label: t('targetTableEditor.generationOptions.databaseDefault') },
+])
 
 const baseTypeOptions = computed<SelectOption[]>(() =>
   (props.typeOptions || []).map(option => ({
@@ -201,7 +203,7 @@ function columnTypeOptions(column: entity.TargetColumnDraft): SelectOption[] {
   if (!current) return baseTypeOptions.value
   if (baseTypeOptions.value.some(option => option.value === current)) return baseTypeOptions.value
   return [
-    { value: current, label: current, detail: 'current custom type' },
+    { value: current, label: current, detail: t('targetTableEditor.currentCustomType') },
     ...baseTypeOptions.value,
   ]
 }
@@ -247,33 +249,33 @@ function normalizeBaseType(dataType: string): string {
   <div class="editor-overlay">
     <div class="editor-modal">
       <div class="editor-header">
-        <h3>Edit Target Table</h3>
+        <h3>{{ t('targetTableEditor.title') }}</h3>
         <button class="btn-close" @click="emit('close')">×</button>
       </div>
 
       <div class="editor-section">
-        <label>Table name</label>
+        <label>{{ t('targetTableEditor.tableName') }}</label>
         <input v-model="form.name" class="text-input" />
       </div>
 
       <div class="editor-section">
         <div class="section-header">
-          <h4>Columns</h4>
-          <span class="section-hint">Rename or adjust target types, nullability, defaults, and UUID PK generation.</span>
+          <h4>{{ t('targetTableEditor.columns') }}</h4>
+          <span class="section-hint">{{ t('targetTableEditor.sectionHint') }}</span>
         </div>
         <div class="columns-grid header">
-          <span>Name</span>
-          <span>Type</span>
-          <span>PK Generation</span>
-          <span>Nullable</span>
-          <span>Default</span>
+          <span>{{ t('targetTableEditor.columnHeaders.name') }}</span>
+          <span>{{ t('targetTableEditor.columnHeaders.type') }}</span>
+          <span>{{ t('targetTableEditor.columnHeaders.pkGeneration') }}</span>
+          <span>{{ t('targetTableEditor.columnHeaders.nullable') }}</span>
+          <span>{{ t('targetTableEditor.columnHeaders.default') }}</span>
         </div>
         <div v-for="(column, index) in form.columns" :key="columnEditorKey(column, index)" class="columns-grid">
           <input :value="column.name" class="text-input" @input="updateColumn(index, { name: ($event.target as HTMLInputElement).value })" />
           <AutocompleteSelect
             :model-value="column.dataType"
             :options="columnTypeOptions(column)"
-            placeholder="Filter target types..."
+            :placeholder="t('targetTableEditor.filterTargetTypes')"
             @update:model-value="updateColumn(index, { dataType: $event, typeIssue: '' })"
           />
           <select
@@ -290,7 +292,7 @@ function normalizeBaseType(dataType: string): string {
           <input
             :value="column.defaultValue || ''"
             class="text-input"
-            placeholder="(none)"
+            :placeholder="t('targetTableEditor.noDefault')"
             @input="updateColumn(index, { defaultValue: ($event.target as HTMLInputElement).value || undefined })"
           />
           <div v-if="column.typeIssue" class="column-warning">{{ column.typeIssue }}</div>
@@ -299,7 +301,7 @@ function normalizeBaseType(dataType: string): string {
 
       <div class="editor-section">
         <div class="section-header">
-          <h4>Primary Key</h4>
+          <h4>{{ t('targetTableEditor.primaryKey') }}</h4>
         </div>
         <div class="checkbox-list">
           <label v-for="(column, index) in form.columns" :key="`pk-${columnEditorKey(column, index)}`" class="checkbox-item">
@@ -315,15 +317,15 @@ function normalizeBaseType(dataType: string): string {
 
       <div class="editor-section">
         <div class="section-header">
-          <h4>Unique Constraints</h4>
-          <button class="btn-inline" @click="addUniqueConstraint">Add Unique</button>
+          <h4>{{ t('targetTableEditor.uniqueConstraints') }}</h4>
+          <button class="btn-inline" @click="addUniqueConstraint">{{ t('targetTableEditor.addUnique') }}</button>
         </div>
         <div v-for="(constraint, index) in form.uniqueConstraints" :key="constraint.liveName || constraint.name" class="constraint-row">
           <div class="constraint-name">{{ constraint.name }}</div>
           <input
             :value="(constraint.columns || []).join(', ')"
             class="text-input"
-            placeholder="column_a, column_b"
+            :placeholder="t('targetTableEditor.uniquePlaceholder')"
             @input="updateUniqueConstraint(index, ($event.target as HTMLInputElement).value)"
           />
         </div>
@@ -331,8 +333,8 @@ function normalizeBaseType(dataType: string): string {
 
       <div class="editor-section">
         <div class="section-header">
-          <h4>Foreign Keys</h4>
-          <button class="btn-inline" @click="addForeignKey">Add FK</button>
+          <h4>{{ t('targetTableEditor.foreignKeys') }}</h4>
+          <button class="btn-inline" @click="addForeignKey">{{ t('targetTableEditor.addFk') }}</button>
         </div>
         <div v-for="(fk, index) in form.foreignKeys" :key="fk.liveName || fk.name" class="fk-grid">
           <div class="constraint-name">{{ fk.name }}</div>
@@ -349,8 +351,8 @@ function normalizeBaseType(dataType: string): string {
       </div>
 
       <div class="editor-actions">
-        <button class="btn-secondary" @click="emit('close')">Cancel</button>
-        <button class="btn-primary" @click="save">Save</button>
+        <button class="btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
+        <button class="btn-primary" @click="save">{{ t('common.save') }}</button>
       </div>
     </div>
   </div>

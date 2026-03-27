@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, nextTick } from 'vue'
+import { useLocale } from '../composables/useLocale'
 import type { LogEntry } from '../composables/useMigration'
 
 const props = defineProps<{
@@ -8,6 +9,7 @@ const props = defineProps<{
 
 const logContainer = ref<HTMLElement | null>(null)
 const expandedRows = ref<Set<number>>(new Set())
+const { t, formatTime } = useLocale()
 
 watch(() => props.logs.length, async () => {
   await nextTick()
@@ -41,13 +43,6 @@ function toggleExpand(id: number) {
   expandedRows.value = nextExpanded
 }
 
-function formatTime(timestamp: string): string {
-  try {
-    return new Date(timestamp).toLocaleTimeString()
-  } catch {
-    return timestamp
-  }
-}
 </script>
 
 <template>
@@ -61,19 +56,19 @@ function formatTime(timestamp: string): string {
       <span class="log-time">{{ formatTime(entry.timestamp) }}</span>
       <span class="log-level">{{ entry.level.toUpperCase() }}</span>
       <span class="log-table" v-if="entry.table">{{ entry.table }}</span>
-      <span class="log-row" v-if="entry.row">Row #{{ entry.row }}</span>
+      <span class="log-row" v-if="entry.row">{{ t('logPanel.row', { row: entry.row }) }}</span>
       <span class="log-message">{{ entry.message }}</span>
       <button
         v-if="entry.data"
         @click="toggleExpand(entry.id)"
         class="btn-expand"
       >
-        {{ expandedRows.has(entry.id) ? 'Hide data' : 'Show data' }}
+        {{ expandedRows.has(entry.id) ? t('logPanel.hideData') : t('logPanel.showData') }}
       </button>
       <pre v-if="entry.data && expandedRows.has(entry.id)" class="log-data">{{ entry.data }}</pre>
     </div>
     <div v-if="logs.length === 0" class="empty-log">
-      Waiting for migration to start...
+      {{ t('logPanel.waiting') }}
     </div>
   </div>
 </template>
