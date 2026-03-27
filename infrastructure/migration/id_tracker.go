@@ -8,26 +8,30 @@ import (
 
 type IDTracker struct {
 	mu     sync.RWMutex
-	idMaps map[string]map[string]int64 // originTable -> (originPK -> newPK)
+	idMaps map[string]map[string]interface{} // originTable -> (originPK -> newPK)
 }
 
 func NewIDTracker() *IDTracker {
 	return &IDTracker{
-		idMaps: make(map[string]map[string]int64),
+		idMaps: make(map[string]map[string]interface{}),
 	}
 }
 
-func (t *IDTracker) Record(originTable string, originPK interface{}, newPK int64) {
+func (t *IDTracker) Record(originTable string, originPK interface{}, newPK interface{}) {
+	t.RecordToken(originTable, FormatPKToken(originPK), newPK)
+}
+
+func (t *IDTracker) RecordToken(originTable string, originPKToken string, newPK interface{}) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	if _, ok := t.idMaps[originTable]; !ok {
-		t.idMaps[originTable] = make(map[string]int64)
+		t.idMaps[originTable] = make(map[string]interface{})
 	}
-	t.idMaps[originTable][formatPK(originPK)] = newPK
+	t.idMaps[originTable][originPKToken] = newPK
 }
 
-func (t *IDTracker) Lookup(originTable string, originPK interface{}) (int64, bool) {
+func (t *IDTracker) Lookup(originTable string, originPK interface{}) (interface{}, bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
@@ -35,19 +39,19 @@ func (t *IDTracker) Lookup(originTable string, originPK interface{}) (int64, boo
 	if !ok {
 		return 0, false
 	}
-	newPK, ok := tableMap[formatPK(originPK)]
+	newPK, ok := tableMap[FormatPKToken(originPK)]
 	return newPK, ok
 }
 
 func (t *IDTracker) Clear() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.idMaps = make(map[string]map[string]int64)
+	t.idMaps = make(map[string]map[string]interface{})
 }
 
 // Handles both single values and composite PKs (passed as []interface{}).
 // Composite keys are joined with "|" separator.
-func formatPK(pk interface{}) string {
+func FormatPKToken(pk interface{}) string {
 	switch v := pk.(type) {
 	case []interface{}:
 		parts := make([]string, len(v))
