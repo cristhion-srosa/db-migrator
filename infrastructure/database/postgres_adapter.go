@@ -9,6 +9,7 @@ import (
 	_ "github.com/lib/pq"
 
 	"db-migrator/domain/entity"
+	"db-migrator/domain/port"
 )
 
 type PostgresAdapter struct {
@@ -69,6 +70,8 @@ func (a *PostgresAdapter) Close() error {
 func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo, error) {
 	tableMap := make(map[string]*entity.TableInfo)
 	var tableOrder []string
+	enumMap := make(map[string]entity.EnumInfo)
+	var enumOrder []string
 
 	// 1. Get all tables with approximate row counts (single query)
 	tableRows, err := a.db.QueryContext(ctx,
@@ -95,9 +98,39 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 		return nil, err
 	}
 
-	// 2. Get all columns for all tables (single query)
+	// 2. Get all enum types in public schema.
+	enumRows, err := a.db.QueryContext(ctx,
+		`SELECT t.typname, e.enumlabel
+		 FROM pg_type t
+		 JOIN pg_enum e ON e.enumtypid = t.oid
+		 JOIN pg_namespace n ON n.oid = t.typnamespace
+		 WHERE n.nspname = 'public'
+		 ORDER BY t.typname, e.enumsortorder`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query enums: %w", err)
+	}
+	defer enumRows.Close()
+
+	for enumRows.Next() {
+		var typeName, label string
+		if err := enumRows.Scan(&typeName, &label); err != nil {
+			return nil, err
+		}
+		if _, exists := enumMap[typeName]; !exists {
+			enumOrder = append(enumOrder, typeName)
+			enumMap[typeName] = entity.EnumInfo{Name: typeName}
+		}
+		enumInfo := enumMap[typeName]
+		enumInfo.Labels = append(enumInfo.Labels, label)
+		enumMap[typeName] = enumInfo
+	}
+	if err := enumRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// 3. Get all columns for all tables (single query)
 	colRows, err := a.db.QueryContext(ctx,
-		`SELECT table_name, column_name, data_type, is_nullable, column_default, ordinal_position
+		`SELECT table_name, column_name, data_type, udt_name, is_nullable, column_default, is_identity, ordinal_position
 		 FROM information_schema.columns
 		 WHERE table_schema = 'public'
 		 ORDER BY table_name, ordinal_position`)
@@ -109,11 +142,15 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 	for colRows.Next() {
 		var tableName string
 		var c entity.ColumnInfo
+		var udtName string
 		var nullable string
-		if err := colRows.Scan(&tableName, &c.Name, &c.DataType, &nullable, &c.DefaultValue, &c.OrdinalPos); err != nil {
+		var isIdentity string
+		if err := colRows.Scan(&tableName, &c.Name, &c.DataType, &udtName, &nullable, &c.DefaultValue, &isIdentity, &c.OrdinalPos); err != nil {
 			return nil, err
 		}
+		c = normalizePostgresColumn(c, udtName, enumMap)
 		c.IsNullable = nullable == "YES"
+		c.IsAutoIncrement = strings.EqualFold(isIdentity, "YES") || postgresColumnUsesSequenceDefault(c.DefaultValue)
 		if t, ok := tableMap[tableName]; ok {
 			t.Columns = append(t.Columns, c)
 		}
@@ -122,26 +159,28 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 		return nil, err
 	}
 
-	// 3. Get all primary keys for all tables (single query)
+	// 4. Get all primary keys for all tables (single query)
 	pkRows, err := a.db.QueryContext(ctx,
-		`SELECT t.relname, a.attname
-		 FROM pg_index i
-		 JOIN pg_class t ON t.oid = i.indrelid
+		`SELECT t.relname, c.conname, a.attname
+		 FROM pg_constraint c
+		 JOIN pg_class t ON t.oid = c.conrelid
 		 JOIN pg_namespace n ON n.oid = t.relnamespace
-		 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
-		 WHERE n.nspname = 'public' AND i.indisprimary
-		 ORDER BY t.relname, array_position(i.indkey, a.attnum)`)
+		 JOIN unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		 JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+		 WHERE n.nspname = 'public' AND c.contype = 'p'
+		 ORDER BY t.relname, k.ord`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query primary keys: %w", err)
 	}
 	defer pkRows.Close()
 
 	for pkRows.Next() {
-		var tableName, colName string
-		if err := pkRows.Scan(&tableName, &colName); err != nil {
+		var tableName, constraintName, colName string
+		if err := pkRows.Scan(&tableName, &constraintName, &colName); err != nil {
 			return nil, err
 		}
 		if t, ok := tableMap[tableName]; ok {
+			t.PrimaryKeyName = constraintName
 			t.PrimaryKey = append(t.PrimaryKey, colName)
 			for j := range t.Columns {
 				if t.Columns[j].Name == colName {
@@ -154,41 +193,43 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 		return nil, err
 	}
 
-	// 4. Get all foreign keys for all tables (single query)
+	// 5. Get all foreign keys for all tables (single query)
 	fkRows, err := a.db.QueryContext(ctx,
 		`SELECT
-			tc.table_name,
-			tc.constraint_name,
-			kcu.column_name,
-			ccu.table_name AS referenced_table,
-			ccu.column_name AS referenced_column
-		 FROM information_schema.table_constraints tc
-		 JOIN information_schema.key_column_usage kcu
-			ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-		 JOIN information_schema.constraint_column_usage ccu
-			ON tc.constraint_name = ccu.constraint_name AND tc.table_schema = ccu.table_schema
-		 WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
-		 ORDER BY tc.table_name`)
+			src.relname AS table_name,
+			c.conname AS constraint_name,
+			src_attr.attname AS column_name,
+			ref.relname AS referenced_table,
+			ref_attr.attname AS referenced_column
+		 FROM pg_constraint c
+		 JOIN pg_class src ON src.oid = c.conrelid
+		 JOIN pg_namespace n ON n.oid = src.relnamespace
+		 JOIN pg_class ref ON ref.oid = c.confrelid
+		 JOIN unnest(c.conkey, c.confkey) WITH ORDINALITY AS keymap(src_attnum, ref_attnum, ord) ON true
+		 JOIN pg_attribute src_attr ON src_attr.attrelid = src.oid AND src_attr.attnum = keymap.src_attnum
+		 JOIN pg_attribute ref_attr ON ref_attr.attrelid = ref.oid AND ref_attr.attnum = keymap.ref_attnum
+		 WHERE n.nspname = 'public' AND c.contype = 'f'
+		 ORDER BY src.relname, c.conname, keymap.ord`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query foreign keys: %w", err)
 	}
 	defer fkRows.Close()
 
+	fkAccumulators := make(map[fkAccumulatorKey]*fkAccumulator)
+	var fkOrder []fkAccumulatorKey
 	for fkRows.Next() {
-		var tableName string
-		var fk entity.FKInfo
-		if err := fkRows.Scan(&tableName, &fk.ConstraintName, &fk.ColumnName, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+		var tableName, constraintName, columnName, referencedTable, referencedColumn string
+		if err := fkRows.Scan(&tableName, &constraintName, &columnName, &referencedTable, &referencedColumn); err != nil {
 			return nil, err
 		}
-		if t, ok := tableMap[tableName]; ok {
-			t.ForeignKeys = append(t.ForeignKeys, fk)
-		}
+		appendFKPart(fkAccumulators, &fkOrder, tableName, constraintName, columnName, referencedTable, referencedColumn)
 	}
 	if err := fkRows.Err(); err != nil {
 		return nil, err
 	}
+	flushFKAccumulators(tableMap, fkAccumulators, fkOrder)
 
-	// 5. Get all unique indexes/constraints for all tables (single query via pg_catalog)
+	// 6. Get all unique indexes/constraints for all tables (single query via pg_catalog)
 	ucRows, err := a.db.QueryContext(ctx,
 		`SELECT t.relname, i.relname, a.attname
 		 FROM pg_index ix
@@ -236,37 +277,38 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 		tables = append(tables, *tableMap[name])
 	}
 
-	return &entity.SchemaInfo{Tables: tables}, nil
+	enums := make([]entity.EnumInfo, 0, len(enumOrder))
+	for _, name := range enumOrder {
+		enums = append(enums, enumMap[name])
+	}
+
+	return &entity.SchemaInfo{
+		Tables: tables,
+		Enums:  enums,
+	}, nil
 }
 
-func (a *PostgresAdapter) FetchRows(ctx context.Context, table string, columns []string, orderByPK []string, offset, limit int) ([]map[string]interface{}, error) {
-	quotedCols := make([]string, len(columns))
-	for i, c := range columns {
-		quotedCols[i] = `"` + c + `"`
+func (a *PostgresAdapter) FetchRows(ctx context.Context, table string, req port.FetchRowsRequest) ([]map[string]interface{}, error) {
+	query, args, err := buildFetchQuery(
+		table,
+		req,
+		func(identifier string) string { return `"` + identifier + `"` },
+		func(index int) string { return fmt.Sprintf("$%d", index) },
+	)
+	if err != nil {
+		return nil, fmt.Errorf("build fetch rows query for %s: %w", table, err)
 	}
 
-	orderBy := "1"
-	if len(orderByPK) > 0 {
-		quoted := make([]string, len(orderByPK))
-		for i, c := range orderByPK {
-			quoted[i] = `"` + c + `"`
-		}
-		orderBy = strings.Join(quoted, ", ")
-	}
-
-	query := fmt.Sprintf(`SELECT %s FROM "%s" ORDER BY %s LIMIT $1 OFFSET $2`,
-		strings.Join(quotedCols, ", "), table, orderBy)
-
-	rows, err := a.execer().QueryContext(ctx, query, limit, offset)
+	rows, err := a.execer().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch rows from %s: %w", table, err)
 	}
 	defer rows.Close()
 
-	return scanRows(rows, columns)
+	return scanRows(rows, req.Columns)
 }
 
-func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (int64, error) {
+func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (interface{}, error) {
 	cols := make([]string, 0, len(values))
 	vals := make([]interface{}, 0, len(values))
 	placeholders := make([]string, 0, len(values))
@@ -284,22 +326,22 @@ func (a *PostgresAdapter) InsertRow(ctx context.Context, table string, values ma
 
 	if pkColumn != "" {
 		query += fmt.Sprintf(` RETURNING "%s"`, pkColumn)
-		var newID int64
+		var newID interface{}
 		err := a.execer().QueryRowContext(ctx, query, vals...).Scan(&newID)
 		if err != nil {
-			return 0, fmt.Errorf("failed to insert into %s: %w", table, err)
+			return nil, fmt.Errorf("failed to insert into %s: %w", table, err)
 		}
-		return newID, nil
+		return normalizeReturnedPK(newID), nil
 	}
 
 	_, err := a.execer().ExecContext(ctx, query, vals...)
 	if err != nil {
-		return 0, fmt.Errorf("failed to insert into %s: %w", table, err)
+		return nil, fmt.Errorf("failed to insert into %s: %w", table, err)
 	}
-	return 0, nil
+	return nil, nil
 }
 
-func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]int64, error) {
+func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]interface{}, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
@@ -357,13 +399,13 @@ func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns
 		}
 		defer queryRows.Close()
 
-		var pks []int64
+		var pks []interface{}
 		for queryRows.Next() {
-			var pk int64
+			var pk interface{}
 			if err := queryRows.Scan(&pk); err != nil {
 				return nil, fmt.Errorf("scan returned pk: %w", err)
 			}
-			pks = append(pks, pk)
+			pks = append(pks, normalizeReturnedPK(pk))
 		}
 		if err := queryRows.Err(); err != nil {
 			return nil, fmt.Errorf("iterating returned pks: %w", err)
@@ -388,6 +430,19 @@ func (a *PostgresAdapter) InsertBatch(ctx context.Context, table string, columns
 		}
 	}
 	return nil, nil
+}
+
+func normalizeReturnedPK(value interface{}) interface{} {
+	switch v := value.(type) {
+	case []byte:
+		return string(v)
+	default:
+		return v
+	}
+}
+
+func postgresColumnUsesSequenceDefault(value *string) bool {
+	return value != nil && strings.Contains(strings.ToLower(strings.TrimSpace(*value)), "nextval(")
 }
 
 func (a *PostgresAdapter) GetRowCount(ctx context.Context, table string) (int64, error) {

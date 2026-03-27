@@ -9,6 +9,7 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 
 	"db-migrator/domain/entity"
+	"db-migrator/domain/port"
 )
 
 type MySQLAdapter struct {
@@ -61,6 +62,8 @@ func (a *MySQLAdapter) Close() error {
 func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo, error) {
 	tableMap := make(map[string]*entity.TableInfo)
 	var tableOrder []string
+	enumMap := make(map[string]entity.EnumInfo)
+	var enumOrder []string
 
 	// 1. Get all tables with approximate row counts (single query)
 	tableRows, err := a.db.QueryContext(ctx,
@@ -87,7 +90,7 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 
 	// 2. Get all columns for all tables (single query)
 	colRows, err := a.db.QueryContext(ctx,
-		`SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, ORDINAL_POSITION
+		`SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, ORDINAL_POSITION, EXTRA
 		 FROM information_schema.COLUMNS
 		 WHERE TABLE_SCHEMA = ?
 		 ORDER BY TABLE_NAME, ORDINAL_POSITION`,
@@ -101,10 +104,21 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 		var tableName string
 		var c entity.ColumnInfo
 		var nullable string
-		if err := colRows.Scan(&tableName, &c.Name, &c.DataType, &nullable, &c.DefaultValue, &c.OrdinalPos); err != nil {
+		var extra string
+		if err := colRows.Scan(&tableName, &c.Name, &c.DataType, &nullable, &c.DefaultValue, &c.OrdinalPos, &extra); err != nil {
 			return nil, err
 		}
 		c.IsNullable = nullable == "YES"
+		c.IsAutoIncrement = strings.Contains(strings.ToLower(extra), "auto_increment")
+		if normalized, enumInfo := normalizeMySQLColumn(tableName, c); enumInfo != nil {
+			c = normalized
+			if _, exists := enumMap[enumInfo.Name]; !exists {
+				enumOrder = append(enumOrder, enumInfo.Name)
+			}
+			enumMap[enumInfo.Name] = *enumInfo
+		} else {
+			c = normalized
+		}
 		if t, ok := tableMap[tableName]; ok {
 			t.Columns = append(t.Columns, c)
 		}
@@ -125,6 +139,8 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 	}
 	defer keyRows.Close()
 
+	fkAccumulators := make(map[fkAccumulatorKey]*fkAccumulator)
+	var fkOrder []fkAccumulatorKey
 	for keyRows.Next() {
 		var tableName, constraintName, colName string
 		var refTable, refCol *string
@@ -137,6 +153,7 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 			continue
 		}
 		if constraintName == "PRIMARY" {
+			t.PrimaryKeyName = constraintName
 			t.PrimaryKey = append(t.PrimaryKey, colName)
 			for j := range t.Columns {
 				if t.Columns[j].Name == colName {
@@ -144,17 +161,13 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 				}
 			}
 		} else if refTable != nil && refCol != nil {
-			t.ForeignKeys = append(t.ForeignKeys, entity.FKInfo{
-				ConstraintName:   constraintName,
-				ColumnName:       colName,
-				ReferencedTable:  *refTable,
-				ReferencedColumn: *refCol,
-			})
+			appendFKPart(fkAccumulators, &fkOrder, tableName, constraintName, colName, *refTable, *refCol)
 		}
 	}
 	if err := keyRows.Err(); err != nil {
 		return nil, err
 	}
+	flushFKAccumulators(tableMap, fkAccumulators, fkOrder)
 
 	// 4. Get all unique constraints for all tables (single query)
 	ucRows, err := a.db.QueryContext(ctx,
@@ -199,37 +212,38 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 		tables = append(tables, *tableMap[name])
 	}
 
-	return &entity.SchemaInfo{Tables: tables}, nil
+	enums := make([]entity.EnumInfo, 0, len(enumOrder))
+	for _, name := range enumOrder {
+		enums = append(enums, enumMap[name])
+	}
+
+	return &entity.SchemaInfo{
+		Tables: tables,
+		Enums:  enums,
+	}, nil
 }
 
-func (a *MySQLAdapter) FetchRows(ctx context.Context, table string, columns []string, orderByPK []string, offset, limit int) ([]map[string]interface{}, error) {
-	quotedCols := make([]string, len(columns))
-	for i, c := range columns {
-		quotedCols[i] = "`" + c + "`"
+func (a *MySQLAdapter) FetchRows(ctx context.Context, table string, req port.FetchRowsRequest) ([]map[string]interface{}, error) {
+	query, args, err := buildFetchQuery(
+		table,
+		req,
+		func(identifier string) string { return "`" + identifier + "`" },
+		func(int) string { return "?" },
+	)
+	if err != nil {
+		return nil, fmt.Errorf("build fetch rows query for %s: %w", table, err)
 	}
 
-	orderBy := "1"
-	if len(orderByPK) > 0 {
-		quoted := make([]string, len(orderByPK))
-		for i, c := range orderByPK {
-			quoted[i] = "`" + c + "`"
-		}
-		orderBy = strings.Join(quoted, ", ")
-	}
-
-	query := fmt.Sprintf("SELECT %s FROM `%s` ORDER BY %s LIMIT ? OFFSET ?",
-		strings.Join(quotedCols, ", "), table, orderBy)
-
-	rows, err := a.execer().QueryContext(ctx, query, limit, offset)
+	rows, err := a.execer().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch rows from %s: %w", table, err)
 	}
 	defer rows.Close()
 
-	return scanRows(rows, columns)
+	return scanRows(rows, req.Columns)
 }
 
-func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (int64, error) {
+func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[string]interface{}, pkColumn string) (interface{}, error) {
 	cols := make([]string, 0, len(values))
 	vals := make([]interface{}, 0, len(values))
 	placeholders := make([]string, 0, len(values))
@@ -249,12 +263,16 @@ func (a *MySQLAdapter) InsertRow(ctx context.Context, table string, values map[s
 	}
 
 	if pkColumn != "" {
-		return result.LastInsertId()
+		lastID, err := result.LastInsertId()
+		if err != nil {
+			return nil, err
+		}
+		return lastID, nil
 	}
-	return 0, nil
+	return nil, nil
 }
 
-func (a *MySQLAdapter) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]int64, error) {
+func (a *MySQLAdapter) InsertBatch(ctx context.Context, table string, columns []string, rows [][]interface{}, pkColumn string, skipDuplicates bool) ([]interface{}, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
@@ -302,14 +320,14 @@ func (a *MySQLAdapter) InsertBatch(ctx context.Context, table string, columns []
 		return nil, fmt.Errorf("batch insert into %s: %w", table, err)
 	}
 
-	var pks []int64
+	var pks []interface{}
 	if pkColumn != "" && !skipDuplicates {
 		firstID, err := result.LastInsertId()
 		if err != nil {
 			return nil, fmt.Errorf("get last insert id: %w", err)
 		}
 		affected, _ := result.RowsAffected()
-		pks = make([]int64, affected)
+		pks = make([]interface{}, affected)
 		for i := range pks {
 			pks[i] = firstID + int64(i)
 		}
