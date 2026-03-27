@@ -16,12 +16,29 @@ watch(() => props.logs.length, async () => {
   }
 })
 
-function toggleExpand(index: number) {
-  if (expandedRows.value.has(index)) {
-    expandedRows.value.delete(index)
+watch(
+  () => props.logs.map(entry => entry.id),
+  (ids) => {
+    const validIDs = new Set(ids)
+    const nextExpanded = new Set(
+      [...expandedRows.value].filter(id => validIDs.has(id)),
+    )
+
+    if (nextExpanded.size !== expandedRows.value.size) {
+      expandedRows.value = nextExpanded
+    }
+  },
+  { immediate: true },
+)
+
+function toggleExpand(id: number) {
+  const nextExpanded = new Set(expandedRows.value)
+  if (nextExpanded.has(id)) {
+    nextExpanded.delete(id)
   } else {
-    expandedRows.value.add(index)
+    nextExpanded.add(id)
   }
+  expandedRows.value = nextExpanded
 }
 
 function formatTime(timestamp: string): string {
@@ -36,8 +53,8 @@ function formatTime(timestamp: string): string {
 <template>
   <div class="log-panel" ref="logContainer">
     <div
-      v-for="(entry, i) in logs"
-      :key="i"
+      v-for="entry in logs"
+      :key="entry.id"
       class="log-entry"
       :class="'level-' + entry.level"
     >
@@ -48,12 +65,12 @@ function formatTime(timestamp: string): string {
       <span class="log-message">{{ entry.message }}</span>
       <button
         v-if="entry.data"
-        @click="toggleExpand(i)"
+        @click="toggleExpand(entry.id)"
         class="btn-expand"
       >
-        {{ expandedRows.has(i) ? 'Hide data' : 'Show data' }}
+        {{ expandedRows.has(entry.id) ? 'Hide data' : 'Show data' }}
       </button>
-      <pre v-if="entry.data && expandedRows.has(i)" class="log-data">{{ entry.data }}</pre>
+      <pre v-if="entry.data && expandedRows.has(entry.id)" class="log-data">{{ entry.data }}</pre>
     </div>
     <div v-if="logs.length === 0" class="empty-log">
       Waiting for migration to start...

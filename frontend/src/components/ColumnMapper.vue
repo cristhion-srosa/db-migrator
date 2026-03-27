@@ -6,7 +6,7 @@ import type { SelectOption } from './AutocompleteSelect.vue'
 
 const props = defineProps<{
   originColumns: entity.ColumnInfo[]
-  targetColumns: entity.ColumnInfo[]
+  targetColumns: Array<entity.ColumnInfo | entity.TargetColumnDraft>
   columnMappings: entity.ColumnMapping[]
   originTable: string
   targetTable: string
@@ -15,6 +15,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [mappings: entity.ColumnMapping[]]
   autoMap: []
+  createTargetColumn: [originColumn: string]
+  editTargetTable: []
 }>()
 
 const collapsed = ref(false)
@@ -78,6 +80,12 @@ watch([selectedOriginCol, selectedTargetCol], ([origin, target]) => {
 function removeColumnMapping(originCol: string) {
   emit('update', props.columnMappings.filter(m => m.originColumn !== originCol))
 }
+
+function createTargetColumnFromOrigin() {
+  if (!selectedOriginCol.value) return
+  emit('createTargetColumn', selectedOriginCol.value)
+  selectedOriginCol.value = ''
+}
 </script>
 
 <template>
@@ -95,6 +103,17 @@ function removeColumnMapping(originCol: string) {
     </div>
 
     <div v-if="!collapsed" class="mapper-body">
+      <div class="target-actions">
+        <button class="btn-secondary" @click="emit('editTargetTable')">Edit Target Table</button>
+        <button
+          class="btn-secondary"
+          :disabled="!selectedOriginCol"
+          @click="createTargetColumnFromOrigin"
+        >
+          Create Target Column from Origin
+        </button>
+      </div>
+
       <div class="add-col-mapping">
         <AutocompleteSelect
           v-model="selectedOriginCol"
@@ -203,8 +222,29 @@ function removeColumnMapping(originCol: string) {
   cursor: pointer;
 }
 
+.btn-secondary {
+  padding: 6px 12px;
+  background: var(--color-bg-surface-0);
+  color: var(--color-text-primary);
+  border: none;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .mapper-body {
   margin-top: 12px;
+}
+
+.target-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .add-col-mapping {

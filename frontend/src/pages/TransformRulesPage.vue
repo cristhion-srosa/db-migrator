@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import TransformRuleEditor from '../components/TransformRuleEditor.vue'
 import LogPanel from '../components/LogPanel.vue'
 import { useMapping } from '../composables/useMapping'
-import { useMigration, type LogEntry } from '../composables/useMigration'
+import { useSchema } from '../composables/useSchema'
+import { useMigration } from '../composables/useMigration'
 import { ValidateData, ApplyValidationResolutions } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
-import { EventsOn } from '../../wailsjs/runtime/runtime'
 
 const { tableMappings, updateTableMapping } = useMapping()
-const { logs, addLog, clearLogs } = useMigration()
+const { draftTargetSchema } = useSchema()
+const { logs, clearLogs, subscribeRuntimeEvents, disposeRuntimeEvents } = useMigration()
 
 const emit = defineEmits<{
   next: []
@@ -66,13 +67,13 @@ async function runDataValidation() {
   dataIssues.value = []
   issuesResolved.value = false
   clearLogs()
-
-  EventsOn('migration:log', (data: LogEntry) => {
-    addLog(data)
-  })
+  subscribeRuntimeEvents({ log: true })
 
   try {
-    const result = await ValidateData(tableMappings.value)
+    const result = await ValidateData(
+      tableMappings.value,
+      draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [] }),
+    )
     if (result && result.issues && result.issues.length > 0) {
       dataIssues.value = result.issues.map(i => {
         i.resolution = 'ignore'
@@ -84,6 +85,7 @@ async function runDataValidation() {
     console.error('Data validation failed:', e)
     validationRun.value = true
   } finally {
+    disposeRuntimeEvents()
     validatingData.value = false
   }
 }
@@ -134,6 +136,10 @@ const canProceed = computed(() => {
   if (!validationRun.value) return false
   if (dataIssues.value.length > 0 && !issuesResolved.value) return false
   return true
+})
+
+onUnmounted(() => {
+  disposeRuntimeEvents()
 })
 </script>
 

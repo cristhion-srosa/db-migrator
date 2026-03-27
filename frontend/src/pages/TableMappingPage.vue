@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import TableMapper from '../components/TableMapper.vue'
+import TargetTableEditor from '../components/TargetTableEditor.vue'
 import { useSchema } from '../composables/useSchema'
 import { useMapping } from '../composables/useMapping'
-import { AutoMapColumns, AutoMapTables } from '../../wailsjs/go/main/MigratorService'
+import { AutoCreateMissingSameNameTables, AutoMapColumns, AutoMapTables, CloneOriginTableDraft } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
 
-const { originSchema, targetSchema } = useSchema()
-const { tableMappings, addTableMapping, removeTableMapping, updateTableMapping } = useMapping()
+const { originSchema, draftTargetSchema, targetColumnTypeOptions, setDraftTargetSchema, replaceDraftTable } = useSchema()
+const { tableMappings, addTableMapping, removeTableMapping, renameTargetTable, renameTargetColumn } = useMapping()
 
 const emit = defineEmits<{
   next: []
@@ -15,15 +16,25 @@ const emit = defineEmits<{
 }>()
 
 const autoMapLoading = ref(false)
+const autoCreateLoading = ref(false)
+const editingTargetTable = ref('')
 
 let idCounter = 0
+
+const editedTable = computed(() =>
+  draftTargetSchema.value?.tables?.find(table => table.name === editingTargetTable.value) || null
+)
 
 async function onAddMapping(data: { originTable: string; targetTable: string }) {
   idCounter++
   const id = `tm_${idCounter}`
 
   try {
-    const autoMapped = await AutoMapColumns(data.originTable, data.targetTable)
+    const autoMapped = await AutoMapColumns(
+      data.originTable,
+      data.targetTable,
+      draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [] }),
+    )
     addTableMapping(new entity.TableMapping({
       id,
       originTable: data.originTable,
@@ -43,7 +54,7 @@ async function onAddMapping(data: { originTable: string; targetTable: string }) 
 async function onAutoMapTables() {
   autoMapLoading.value = true
   try {
-    const mapped = await AutoMapTables()
+    const mapped = await AutoMapTables(draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [] }))
     if (mapped && mapped.length > 0) {
       for (const m of mapped) {
         // Skip if origin already mapped
@@ -61,6 +72,93 @@ async function onAutoMapTables() {
     autoMapLoading.value = false
   }
 }
+
+async function onCreateTarget(originTable: string) {
+  try {
+    const result = await CloneOriginTableDraft(
+      originTable,
+      draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [], enums: [] }),
+    )
+    setDraftTargetSchema(new entity.TargetSchemaDraft(result.draft))
+    addTableMapping(new entity.TableMapping({
+      id: `tm_${++idCounter}`,
+      originTable,
+      targetTable: result.table.name,
+      columnMappings: await AutoMapColumns(
+        originTable,
+        result.table.name,
+        new entity.TargetSchemaDraft(result.draft),
+      ),
+    }))
+  } catch (e) {
+    console.error('Create target table failed:', e)
+  }
+}
+
+async function onAutoCreateSameNameTables() {
+  autoCreateLoading.value = true
+  try {
+    const result = await AutoCreateMissingSameNameTables(
+      draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [], enums: [] }),
+      tableMappings.value || [],
+    )
+    setDraftTargetSchema(new entity.TargetSchemaDraft(result.draft))
+    for (const mapping of result.createdMappings || []) {
+      addTableMapping(new entity.TableMapping({
+        ...mapping,
+      }))
+    }
+  } catch (e) {
+    console.error('Auto-create same-name tables failed:', e)
+  } finally {
+    autoCreateLoading.value = false
+  }
+}
+
+function openEditor(targetTableName: string) {
+  editingTargetTable.value = targetTableName
+}
+
+function closeEditor() {
+  editingTargetTable.value = ''
+}
+
+function saveEditedTable(updatedTable: entity.TargetTableDraft) {
+  const previous = draftTargetSchema.value?.tables?.find(table => table.name === editingTargetTable.value)
+  if (!previous) {
+    closeEditor()
+    return
+  }
+
+  replaceDraftTable(editingTargetTable.value, updatedTable)
+
+  if (editingTargetTable.value !== updatedTable.name) {
+    renameTargetTable(editingTargetTable.value, updatedTable.name)
+  }
+
+  const renamedColumns = buildColumnRenameMap(previous, updatedTable)
+  Object.entries(renamedColumns).forEach(([oldName, newName]) => {
+    renameTargetColumn(updatedTable.name, oldName, newName)
+  })
+
+  closeEditor()
+}
+
+function buildColumnRenameMap(previous: entity.TargetTableDraft, next: entity.TargetTableDraft) {
+  const renamed: Record<string, string> = {}
+  const nextByLiveName = new Map((next.columns || []).filter(column => column.liveName).map(column => [column.liveName, column]))
+
+  ;(previous.columns || []).forEach((column, index) => {
+    const nextColumn = column.liveName
+      ? nextByLiveName.get(column.liveName)
+      : next.columns?.[index]
+    if (nextColumn && nextColumn.name !== column.name) {
+      renamed[column.name] = nextColumn.name
+    }
+  })
+
+  return renamed
+}
 </script>
 
 <template>
@@ -68,16 +166,32 @@ async function onAutoMapTables() {
     <h2>Table Mappings</h2>
     <p class="subtitle">Map origin tables to target tables. Multiple origin tables can map to the same target.</p>
 
-    <button @click="onAutoMapTables" :disabled="autoMapLoading" class="btn-automap">
-      {{ autoMapLoading ? 'Mapping...' : 'Auto-map Tables' }}
-    </button>
+    <div class="bulk-actions">
+      <button @click="onAutoMapTables" :disabled="autoMapLoading" class="btn-automap">
+        {{ autoMapLoading ? 'Mapping...' : 'Auto-map Tables' }}
+      </button>
+      <button @click="onAutoCreateSameNameTables" :disabled="autoCreateLoading" class="btn-automap btn-secondary">
+        {{ autoCreateLoading ? 'Creating...' : 'Auto-create Missing Same-Name Tables' }}
+      </button>
+    </div>
 
     <TableMapper
       :origin-tables="originSchema?.tables || []"
-      :target-tables="targetSchema?.tables || []"
+      :target-tables="draftTargetSchema?.tables || []"
       :mappings="tableMappings"
       @add="onAddMapping"
       @remove="removeTableMapping"
+      @create-target="onCreateTarget"
+      @edit="openEditor"
+    />
+
+    <TargetTableEditor
+      v-if="editedTable"
+      :table="editedTable"
+      :all-tables="draftTargetSchema?.tables || []"
+      :type-options="targetColumnTypeOptions"
+      @close="closeEditor"
+      @save="saveEditedTable"
     />
 
     <div class="actions">
@@ -121,8 +235,23 @@ h2 {
   margin-bottom: 16px;
 }
 
+.bulk-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
 .btn-automap:hover:not(:disabled) {
   background: var(--color-accent-purple-light);
+}
+
+.btn-secondary {
+  background: var(--color-accent-blue);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--color-accent-blue-hover);
 }
 
 .btn-automap:disabled {

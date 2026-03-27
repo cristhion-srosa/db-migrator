@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, onUnmounted } from 'vue'
 import ProgressBar from '../components/ProgressBar.vue'
 import LogPanel from '../components/LogPanel.vue'
 import { useMapping } from '../composables/useMapping'
-import { useMigration, type LogEntry, type MigrationProgress } from '../composables/useMigration'
+import { useSchema } from '../composables/useSchema'
+import { useMigration } from '../composables/useMigration'
 import { useConfig } from '../composables/useConfig'
-import { BuildMigrationPlan, ExecuteMigration, CancelMigration, ValidateTableMappings } from '../../wailsjs/go/main/MigratorService'
-import { EventsOn } from '../../wailsjs/runtime/runtime'
+import { BuildMigrationPlan, ExecuteMigration, CancelMigration, PreviewSchemaChanges, ValidateTableMappings } from '../../wailsjs/go/main/MigratorService'
+import { entity } from '../../wailsjs/go/models'
 
 const { tableMappings } = useMapping()
+const { draftTargetSchema } = useSchema()
 const { config } = useConfig()
-const { migrationPlan, progress, logs, migrationStatus, addLog, clearLogs, reset } = useMigration()
+const { migrationPlan, progress, logs, migrationStatus, addLog, clearLogs, subscribeRuntimeEvents, disposeRuntimeEvents } = useMigration()
 
 const emit = defineEmits<{
   back: []
@@ -19,17 +21,25 @@ const emit = defineEmits<{
 
 const validationErrors = ref<string[]>([])
 const buildError = ref('')
+const schemaPlan = ref<entity.SchemaChangePlan | null>(null)
+const schemaApproved = ref(false)
 
 async function buildPlan() {
   buildError.value = ''
   validationErrors.value = []
+  schemaPlan.value = null
+  schemaApproved.value = false
 
   try {
-    const errors = await ValidateTableMappings(tableMappings.value)
+    const draft = draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [] })
+    const errors = await ValidateTableMappings(tableMappings.value, draft)
     if (errors && errors.length > 0) {
       validationErrors.value = errors
       return
     }
+
+    schemaPlan.value = await PreviewSchemaChanges(draft)
+    schemaApproved.value = (schemaPlan.value.operations?.length || 0) === 0 && !schemaPlan.value.blocked
 
     const plan = await BuildMigrationPlan(tableMappings.value)
     migrationPlan.value = plan
@@ -39,26 +49,18 @@ async function buildPlan() {
 }
 
 async function startMigration() {
-  if (!migrationPlan.value) return
+  if (!migrationPlan.value || !schemaPlan.value) return
 
   clearLogs()
   migrationStatus.value = 'running'
-
-  EventsOn('migration:progress', (data: MigrationProgress) => {
-    progress.value = data
-  })
-
-  EventsOn('migration:log', (data: LogEntry) => {
-    addLog(data)
-  })
-
-  EventsOn('migration:complete', () => {
-    migrationStatus.value = 'completed'
-    progress.value = null
+  subscribeRuntimeEvents({
+    log: true,
+    progress: true,
+    complete: true,
   })
 
   try {
-    await ExecuteMigration(migrationPlan.value, config.value)
+    await ExecuteMigration(migrationPlan.value, schemaPlan.value, config.value)
     migrationStatus.value = 'completed'
   } catch (e: any) {
     migrationStatus.value = 'error'
@@ -70,6 +72,8 @@ async function startMigration() {
       message: `Migration halted: ${e.toString()}`,
       data: '',
     })
+  } finally {
+    disposeRuntimeEvents()
   }
 }
 
@@ -84,13 +88,23 @@ async function retryMigration() {
   clearLogs()
   migrationPlan.value = null
   await buildPlan()
-  if (migrationPlan.value) {
+  if (migrationPlan.value && schemaPlan.value) {
     await startMigration()
   }
 }
 
+const canStart = computed(() => {
+  if (!migrationPlan.value || !schemaPlan.value) return false
+  if (schemaPlan.value.blocked) return false
+  return schemaApproved.value
+})
+
 // Build plan on mount
 buildPlan()
+
+onUnmounted(() => {
+  disposeRuntimeEvents()
+})
 </script>
 
 <template>
@@ -121,10 +135,48 @@ buildPlan()
         </div>
       </div>
 
+      <div v-if="schemaPlan" class="plan-summary">
+        <h3>Target Schema Review</h3>
+        <p class="review-copy">
+          {{ schemaPlan.operations?.length || 0 }} schema operations will run before data migration.
+        </p>
+
+        <div v-if="schemaPlan.warnings?.length" class="schema-warnings">
+          <div v-for="warning in schemaPlan.warnings" :key="`${warning.code}-${warning.table}-${warning.column}-${warning.message}`" class="schema-warning" :class="{ blocking: warning.blocking }">
+            {{ warning.message }}
+          </div>
+        </div>
+
+        <div v-if="schemaPlan.operations?.length" class="schema-operations">
+          <div v-for="operation in schemaPlan.operations" :key="`${operation.type}-${operation.table}-${operation.column}-${operation.constraintName}`" class="plan-step">
+            <span class="step-order">{{ operation.type }}</span>
+            <span class="step-tables">{{ operation.details || `${operation.table}${operation.column ? `.${operation.column}` : ''}` }}</span>
+          </div>
+        </div>
+
+        <details v-if="schemaPlan.forwardSQL?.length" class="sql-preview">
+          <summary>Preview SQL</summary>
+          <pre>{{ schemaPlan.forwardSQL.join('\n') }}</pre>
+        </details>
+
+        <button
+          v-if="!schemaApproved && !schemaPlan.blocked"
+          class="btn-approve"
+          @click="schemaApproved = true"
+        >
+          Approve Target Schema Plan
+        </button>
+
+        <div v-if="schemaApproved && !schemaPlan.blocked" class="schema-approved">
+          Target schema plan approved.
+        </div>
+      </div>
+
       <div class="migration-controls">
         <button
           v-if="migrationStatus === 'idle'"
           @click="startMigration"
+          :disabled="!canStart"
           class="btn-start"
         >
           Start Migration
@@ -243,6 +295,11 @@ h3 {
   background: var(--color-accent-teal);
 }
 
+.btn-start:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-cancel {
   padding: 14px 40px;
   background: var(--color-accent-red);
@@ -343,6 +400,68 @@ h3 {
 .validation-errors h4 {
   color: var(--color-accent-red);
   margin: 0 0 8px 0;
+}
+
+.review-copy {
+  color: var(--color-text-secondary);
+  margin-bottom: 12px;
+}
+
+.schema-warnings {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.schema-warning {
+  padding: 10px 12px;
+  background: rgba(249, 226, 175, 0.15);
+  border-radius: 8px;
+  color: var(--color-accent-yellow);
+}
+
+.schema-warning.blocking {
+  background: rgba(243, 139, 168, 0.12);
+  color: var(--color-accent-red);
+}
+
+.schema-operations {
+  margin-bottom: 12px;
+}
+
+.sql-preview {
+  margin-top: 12px;
+}
+
+.sql-preview summary {
+  cursor: pointer;
+  color: var(--color-accent-blue);
+  margin-bottom: 8px;
+}
+
+.sql-preview pre {
+  white-space: pre-wrap;
+  background: var(--color-bg-mantle);
+  border-radius: 8px;
+  padding: 12px;
+  color: var(--color-text-secondary);
+  overflow-x: auto;
+}
+
+.btn-approve {
+  padding: 10px 14px;
+  background: var(--color-accent-yellow);
+  color: var(--color-on-accent);
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.schema-approved {
+  margin-top: 12px;
+  color: var(--color-accent-green);
+  font-weight: 600;
 }
 
 .validation-errors ul {

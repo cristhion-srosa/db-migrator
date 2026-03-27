@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import ColumnMapper from '../components/ColumnMapper.vue'
+import TargetTableEditor from '../components/TargetTableEditor.vue'
 import { useSchema } from '../composables/useSchema'
 import { useMapping } from '../composables/useMapping'
-import { AutoMapColumns, DetectTypeMismatches } from '../../wailsjs/go/main/MigratorService'
+import { AutoMapColumns, CloneOriginColumnDraft, DetectTypeMismatches } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
 
-const { originSchema, targetSchema } = useSchema()
-const { tableMappings, updateTableMapping } = useMapping()
+const { originSchema, draftTargetSchema, targetColumnTypeOptions, addDraftColumn, replaceDraftTable } = useSchema()
+const { tableMappings, updateTableMapping, renameTargetTable, renameTargetColumn } = useMapping()
 
 const emit = defineEmits<{
   next: []
@@ -18,7 +20,7 @@ function getOriginColumns(tableName: string) {
 }
 
 function getTargetColumns(tableName: string) {
-  return targetSchema.value?.tables?.find(t => t.name === tableName)?.columns || []
+  return draftTargetSchema.value?.tables?.find(t => t.name === tableName)?.columns || []
 }
 
 function updateColumns(mappingId: string, columnMappings: entity.ColumnMapping[]) {
@@ -27,7 +29,11 @@ function updateColumns(mappingId: string, columnMappings: entity.ColumnMapping[]
 
 async function autoMap(mappingId: string, originTable: string, targetTable: string) {
   try {
-    const mapped = await AutoMapColumns(originTable, targetTable)
+    const mapped = await AutoMapColumns(
+      originTable,
+      targetTable,
+      draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [] }),
+    )
     if (mapped) {
       const withMismatchInfo = await DetectTypeMismatches(new entity.TableMapping({
         id: mappingId,
@@ -50,6 +56,81 @@ async function autoMap(mappingId: string, originTable: string, targetTable: stri
   }
 }
 
+const editingTargetTable = ref('')
+
+const editedTable = computed(() =>
+  draftTargetSchema.value?.tables?.find(table => table.name === editingTargetTable.value) || null
+)
+
+async function createTargetColumn(originTable: string, targetTable: string, originColumn: string) {
+  try {
+    const column = await CloneOriginColumnDraft(originTable, originColumn)
+    const uniqueName = nextAvailableColumnName(targetTable, column.name)
+    addDraftColumn(targetTable, new entity.TargetColumnDraft({
+      ...column,
+      name: uniqueName,
+    }))
+  } catch (e) {
+    console.error('Create target column failed:', e)
+  }
+}
+
+function openEditor(targetTable: string) {
+  editingTargetTable.value = targetTable
+}
+
+function closeEditor() {
+  editingTargetTable.value = ''
+}
+
+function saveEditedTable(updatedTable: entity.TargetTableDraft) {
+  const previous = draftTargetSchema.value?.tables?.find(table => table.name === editingTargetTable.value)
+  if (!previous) {
+    closeEditor()
+    return
+  }
+
+  replaceDraftTable(editingTargetTable.value, updatedTable)
+
+  if (editingTargetTable.value !== updatedTable.name) {
+    renameTargetTable(editingTargetTable.value, updatedTable.name)
+  }
+
+  const renamedColumns = buildColumnRenameMap(previous, updatedTable)
+  Object.entries(renamedColumns).forEach(([oldName, newName]) => {
+    renameTargetColumn(updatedTable.name, oldName, newName)
+  })
+
+  closeEditor()
+}
+
+function nextAvailableColumnName(tableName: string, baseName: string): string {
+  const existing = new Set(getTargetColumns(tableName).map(column => column.name))
+  if (!existing.has(baseName)) return baseName
+
+  let suffix = 1
+  while (existing.has(`${baseName}_${suffix}`)) {
+    suffix++
+  }
+  return `${baseName}_${suffix}`
+}
+
+function buildColumnRenameMap(previous: entity.TargetTableDraft, next: entity.TargetTableDraft) {
+  const renamed: Record<string, string> = {}
+  const nextByLiveName = new Map((next.columns || []).filter(column => column.liveName).map(column => [column.liveName, column]))
+
+  ;(previous.columns || []).forEach((column, index) => {
+    const nextColumn = column.liveName
+      ? nextByLiveName.get(column.liveName)
+      : next.columns?.[index]
+    if (nextColumn && nextColumn.name !== column.name) {
+      renamed[column.name] = nextColumn.name
+    }
+  })
+
+  return renamed
+}
+
 </script>
 
 <template>
@@ -67,6 +148,17 @@ async function autoMap(mappingId: string, originTable: string, targetTable: stri
       :target-table="m.targetTable"
       @update="(cols) => updateColumns(m.id, cols)"
       @auto-map="autoMap(m.id, m.originTable, m.targetTable)"
+      @create-target-column="(originColumn) => createTargetColumn(m.originTable, m.targetTable, originColumn)"
+      @edit-target-table="openEditor(m.targetTable)"
+    />
+
+    <TargetTableEditor
+      v-if="editedTable"
+      :table="editedTable"
+      :all-tables="draftTargetSchema?.tables || []"
+      :type-options="targetColumnTypeOptions"
+      @close="closeEditor"
+      @save="saveEditedTable"
     />
 
     <div class="actions">

@@ -6,13 +6,15 @@ import type { SelectOption } from './AutocompleteSelect.vue'
 
 const props = defineProps<{
   originTables: entity.TableInfo[]
-  targetTables: entity.TableInfo[]
+  targetTables: Array<entity.TableInfo | entity.TargetTableDraft>
   mappings: entity.TableMapping[]
 }>()
 
 const emit = defineEmits<{
   add: [mapping: { originTable: string; targetTable: string }]
   remove: [id: string]
+  createTarget: [originTable: string]
+  edit: [targetTable: string]
 }>()
 
 const selectedOrigin = ref('')
@@ -38,6 +40,13 @@ const targetOptions = computed<SelectOption[]>(() =>
     label: t.name,
   }))
 )
+
+function createTargetFromOrigin() {
+  if (!selectedOrigin.value) return
+  emit('createTarget', selectedOrigin.value)
+  selectedOrigin.value = ''
+  selectedTarget.value = ''
+}
 
 // Auto-add when both selections are made
 watch([selectedOrigin, selectedTarget], ([origin, target]) => {
@@ -71,6 +80,14 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
           placeholder="Type to search target tables..."
         />
       </div>
+
+      <button
+        class="btn-create-target"
+        :disabled="!selectedOrigin"
+        @click="createTargetFromOrigin"
+      >
+        Create Target from Origin
+      </button>
     </div>
 
     <div v-if="mappings.length > 0" class="mapping-list">
@@ -80,6 +97,7 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
         <span class="arrow">→</span>
         <span class="target">{{ m.targetTable }}</span>
         <span class="col-count">{{ m.columnMappings.length }} columns mapped</span>
+        <button @click="emit('edit', m.targetTable)" class="btn-edit">Edit Target</button>
         <button @click="emit('remove', m.id)" class="btn-remove">Remove</button>
       </div>
     </div>
@@ -136,6 +154,21 @@ watch([selectedOrigin, selectedTarget], ([origin, target]) => {
   background: var(--color-bg-surface-0);
   border-radius: 6px;
   margin-bottom: 8px;
+}
+
+.btn-create-target,
+.btn-edit {
+  padding: 8px 14px;
+  background: var(--color-bg-surface-0);
+  color: var(--color-text-primary);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-create-target:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .mapping-item .origin,

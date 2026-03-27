@@ -50,6 +50,24 @@ const { theme, toggleTheme } = useTheme()
           />
         </label>
 
+        <label class="toggle-row">
+          <span class="toggle-info">
+            <span class="toggle-label">Preserve origin IDs</span>
+            <span class="toggle-desc">
+              When enabled, rows migrated from a single origin table keep
+              their original primary key values in the target. Disabled by
+              default. Automatically regenerates IDs when multiple origin
+              tables merge into one target, when the primary key column type
+              differs, or when a UUID generation strategy is configured.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            v-model="config.preserveOriginIDs"
+            class="toggle-input"
+          />
+        </label>
+
         <div class="field-row">
           <label class="field-info">
             <span class="field-label">Fetch batch size</span>
@@ -99,7 +117,7 @@ const { theme, toggleTheme } = useTheme()
 }
 
 .panel {
-  width: 380px;
+  width: min(420px, 100vw);
   background: var(--color-bg-crust);
   border-left: 1px solid var(--color-bg-surface-0);
   display: flex;
@@ -139,17 +157,20 @@ const { theme, toggleTheme } = useTheme()
   padding: 20px;
   overflow-y: auto;
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .separator {
   height: 1px;
   background: var(--color-bg-surface-0);
-  margin: 12px 0;
 }
 
 .toggle-row {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: 12px;
   cursor: pointer;
   padding: 12px;
@@ -165,7 +186,7 @@ const { theme, toggleTheme } = useTheme()
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 1;
+  min-width: 0;
 }
 
 .toggle-label {
@@ -196,7 +217,6 @@ const { theme, toggleTheme } = useTheme()
   padding: 12px;
   border-radius: 8px;
   background: var(--color-bg-surface-0);
-  margin-top: 12px;
 }
 
 .field-info {

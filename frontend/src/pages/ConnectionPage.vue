@@ -2,7 +2,7 @@
 import ConnectionForm from '../components/ConnectionForm.vue'
 import { useConnection } from '../composables/useConnection'
 import { useSchema } from '../composables/useSchema'
-import { ConnectOrigin, ConnectTarget, GetOriginSchema, GetTargetSchema } from '../../wailsjs/go/main/MigratorService'
+import { ConnectOrigin, ConnectTarget, GetOriginSchema, GetTargetColumnTypeOptions, GetTargetSchema, GetTargetSchemaDraft } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
 
 const {
@@ -11,7 +11,14 @@ const {
   originLoading, targetLoading,
 } = useConnection()
 
-const { originSchema, targetSchema } = useSchema()
+const {
+  originSchema,
+  liveTargetSchema,
+  draftTargetSchema,
+  setLiveTargetSchema,
+  setDraftTargetSchema,
+  setTargetColumnTypeOptions,
+} = useSchema()
 
 const emit = defineEmits<{
   next: []
@@ -42,6 +49,7 @@ async function connectOrigin(cfg: entity.ConnectionConfig) {
 async function connectTarget(cfg: entity.ConnectionConfig) {
   targetLoading.value = true
   targetError.value = ''
+  setTargetColumnTypeOptions([])
   try {
     await ConnectTarget(cfg)
     targetConnected.value = true
@@ -52,10 +60,17 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
     return
   }
   try {
-    const schema = await GetTargetSchema()
-    targetSchema.value = schema
+    const [schema, draftSchema, columnTypeOptions] = await Promise.all([
+      GetTargetSchema(),
+      GetTargetSchemaDraft(),
+      GetTargetColumnTypeOptions(),
+    ])
+    setLiveTargetSchema(schema)
+    setDraftTargetSchema(draftSchema)
+    setTargetColumnTypeOptions(columnTypeOptions || [])
   } catch (e: any) {
     targetError.value = `Schema fetch failed: ${e.toString()}`
+    setTargetColumnTypeOptions([])
   } finally {
     targetLoading.value = false
   }
@@ -87,8 +102,11 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
     <div class="schema-info" v-if="originConnected && originSchema">
       <span>Origin: {{ originSchema.tables?.length || 0 }} tables found</span>
     </div>
-    <div class="schema-info" v-if="targetConnected && targetSchema">
-      <span>Target: {{ targetSchema.tables?.length || 0 }} tables found</span>
+    <div class="schema-info" v-if="targetConnected && liveTargetSchema">
+      <span>Target: {{ liveTargetSchema.tables?.length || 0 }} tables found</span>
+    </div>
+    <div class="schema-info" v-if="targetConnected && draftTargetSchema">
+      <span>Draft target schema ready: {{ draftTargetSchema.tables?.length || 0 }} editable tables</span>
     </div>
 
     <button
