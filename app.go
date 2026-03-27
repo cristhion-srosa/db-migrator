@@ -12,6 +12,7 @@ type MigratorService struct {
 	ctx          context.Context
 	connSvc      *application.ConnectionService
 	mappingSvc   *application.MappingService
+	schemaSvc    *application.SchemaService
 	migrationSvc *application.MigrationService
 }
 
@@ -19,6 +20,7 @@ func NewMigratorService() *MigratorService {
 	return &MigratorService{
 		connSvc:    application.NewConnectionService(),
 		mappingSvc: application.NewMappingService(),
+		schemaSvc:  application.NewSchemaService(),
 	}
 }
 
@@ -55,17 +57,58 @@ func (s *MigratorService) GetTargetSchema() (*entity.SchemaInfo, error) {
 	return s.connSvc.GetTargetSchema(s.ctx)
 }
 
-// Mapping methods
-
-func (s *MigratorService) ValidateTableMappings(mappings []entity.TableMapping) ([]string, error) {
-	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
-	if err != nil {
-		return nil, err
-	}
+func (s *MigratorService) GetTargetSchemaDraft() (*entity.TargetSchemaDraft, error) {
 	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
 	if err != nil {
 		return nil, err
 	}
+	return s.schemaSvc.BuildTargetSchemaDraft(targetSchema), nil
+}
+
+func (s *MigratorService) GetTargetColumnTypeOptions() ([]entity.ColumnTypeOption, error) {
+	target := s.connSvc.TargetDB()
+	if target == nil {
+		return nil, &serviceError{msg: "target database not connected"}
+	}
+	return s.schemaSvc.TargetColumnTypeOptions(target.Driver()), nil
+}
+
+func (s *MigratorService) CloneOriginTableDraft(originTableName string, draft entity.TargetSchemaDraft) (*entity.CloneOriginTableDraftResult, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.schemaSvc.CreateTargetTableFromOrigin(originSchema, draft, originTableName, s.connSvc.OriginDB().Driver(), s.connSvc.TargetDB().Driver())
+}
+
+func (s *MigratorService) CloneOriginColumnDraft(originTableName, originColumnName string) (*entity.TargetColumnDraft, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	originTable, ok := application.FindTable(originSchema, originTableName)
+	if !ok {
+		return nil, &serviceError{msg: "origin table not found"}
+	}
+	for _, col := range originTable.Columns {
+		if col.Name == originColumnName {
+			draft := s.schemaSvc.CloneOriginColumn(col, s.connSvc.OriginDB().Driver(), s.connSvc.TargetDB().Driver())
+			return &draft, nil
+		}
+	}
+
+	return nil, &serviceError{msg: "origin column not found"}
+}
+
+// Mapping methods
+
+func (s *MigratorService) ValidateTableMappings(mappings []entity.TableMapping, draft entity.TargetSchemaDraft) ([]string, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetSchema := s.schemaSvc.DraftToSchemaInfo(draft)
 	return s.mappingSvc.ValidateTableMappings(mappings, originSchema, targetSchema), nil
 }
 
@@ -73,30 +116,21 @@ func (s *MigratorService) DetectTypeMismatches(mapping entity.TableMapping) []en
 	return s.mappingSvc.DetectTypeMismatches(mapping)
 }
 
-func (s *MigratorService) AutoMapColumns(originTableName string, targetTableName string) ([]entity.ColumnMapping, error) {
+func (s *MigratorService) AutoMapColumns(originTableName string, targetTableName string, draft entity.TargetSchemaDraft) ([]entity.ColumnMapping, error) {
 	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
 	if err != nil {
 		return nil, err
 	}
-	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
-	if err != nil {
-		return nil, err
-	}
 
-	var originTable, targetTable entity.TableInfo
-	for _, t := range originSchema.Tables {
-		if t.Name == originTableName {
-			originTable = t
-			break
-		}
-	}
-	for _, t := range targetSchema.Tables {
-		if t.Name == targetTableName {
-			targetTable = t
-			break
+	originTable, _ := application.FindTable(originSchema, originTableName)
+	for _, targetTable := range draft.Tables {
+		if targetTable.Name == targetTableName {
+			return s.mappingSvc.AutoMapColumnsFromDraft(originTable, targetTable), nil
 		}
 	}
 
+	targetSchema := s.schemaSvc.DraftToSchemaInfo(draft)
+	targetTable, _ := application.FindTable(targetSchema, targetTableName)
 	return s.mappingSvc.AutoMapColumns(originTable, targetTable), nil
 }
 
@@ -104,16 +138,43 @@ func (s *MigratorService) SuggestTransformRules(originType, targetType string) [
 	return s.mappingSvc.SuggestTransformRules(originType, targetType)
 }
 
-func (s *MigratorService) AutoMapTables() ([]entity.TableMapping, error) {
+func (s *MigratorService) AutoMapTables(draft entity.TargetSchemaDraft) ([]entity.TableMapping, error) {
 	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
 	if err != nil {
 		return nil, err
 	}
+	return s.mappingSvc.AutoMapTablesFromDraft(originSchema, draft), nil
+}
+
+func (s *MigratorService) AutoCreateMissingSameNameTables(
+	draft entity.TargetSchemaDraft,
+	existingMappings []entity.TableMapping,
+) (*entity.AutoCreateSameNameTablesResult, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := s.schemaSvc.AutoCreateSameNameTables(
+		originSchema,
+		draft,
+		existingMappings,
+		s.connSvc.OriginDB().Driver(),
+		s.connSvc.TargetDB().Driver(),
+	)
+	return &result, nil
+}
+
+func (s *MigratorService) PreviewSchemaChanges(draft entity.TargetSchemaDraft) (*entity.SchemaChangePlan, error) {
 	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s.mappingSvc.AutoMapTables(originSchema, targetSchema), nil
+
+	plan, err := s.schemaSvc.BuildChangePlan(s.ctx, targetSchema, draft, s.connSvc.TargetDB())
+	if err != nil {
+		return nil, err
+	}
+	return plan, nil
 }
 
 // Migration methods
@@ -134,7 +195,7 @@ func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping) (*e
 	return &plan, nil
 }
 
-func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan, config entity.MigrationConfig) error {
+func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan, schemaPlan entity.SchemaChangePlan, config entity.MigrationConfig) error {
 	if s.migrationSvc == nil {
 		return errNoMigrationService()
 	}
@@ -143,7 +204,13 @@ func (s *MigratorService) ExecuteMigration(plan entity.MigrationPlan, config ent
 		return errNoSchema()
 	}
 	targetSchema := s.connSvc.CachedTargetSchema()
-	return s.migrationSvc.Execute(s.ctx, plan, originSchema, targetSchema, config)
+	if err := s.migrationSvc.Execute(s.ctx, plan, schemaPlan, originSchema, targetSchema, config); err != nil {
+		return err
+	}
+	if len(schemaPlan.ForwardSQL) > 0 {
+		_, _ = s.connSvc.RefreshTargetSchema(s.ctx)
+	}
+	return nil
 }
 
 func (s *MigratorService) CancelMigration() {
@@ -152,13 +219,13 @@ func (s *MigratorService) CancelMigration() {
 	}
 }
 
-func (s *MigratorService) ValidateData(mappings []entity.TableMapping) (*entity.ValidationResult, error) {
+func (s *MigratorService) ValidateData(mappings []entity.TableMapping, draft entity.TargetSchemaDraft) (*entity.ValidationResult, error) {
 	s.ensureMigrationService()
 	originSchema := s.connSvc.CachedOriginSchema()
 	if originSchema == nil {
 		return nil, errNoSchema()
 	}
-	targetSchema := s.connSvc.CachedTargetSchema()
+	targetSchema := s.schemaSvc.DraftToSchemaInfo(draft)
 	return s.migrationSvc.ValidateData(s.ctx, mappings, originSchema, targetSchema)
 }
 
