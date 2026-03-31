@@ -43,7 +43,7 @@ async function buildPlan() {
     schemaPlan.value = await PreviewSchemaChanges(draft)
     schemaApproved.value = (schemaPlan.value.operations?.length || 0) === 0 && !schemaPlan.value.blocked
 
-    const plan = await BuildMigrationPlan(tableMappings.value)
+    const plan = await BuildMigrationPlan(tableMappings.value, draft)
     migrationPlan.value = plan
   } catch (e: any) {
     buildError.value = e.toString()

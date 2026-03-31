@@ -34,7 +34,7 @@ func TestValidateTableMappings_Valid(t *testing.T) {
 		},
 	}
 
-	errors := svc.ValidateTableMappings(mappings, origin, target)
+	errors := svc.ValidateTableMappings(mappings, origin, *NewSchemaService().BuildTargetSchemaDraft(target))
 	assert.Empty(t, errors)
 }
 
@@ -56,7 +56,7 @@ func TestValidateTableMappings_MissingOriginTable(t *testing.T) {
 		},
 	}
 
-	errors := svc.ValidateTableMappings(mappings, origin, target)
+	errors := svc.ValidateTableMappings(mappings, origin, *NewSchemaService().BuildTargetSchemaDraft(target))
 	require.Len(t, errors, 2)
 	assert.Contains(t, errors[0], "origin table 'nonexistent' does not exist")
 }
@@ -85,7 +85,7 @@ func TestValidateTableMappings_MismatchWithoutRules(t *testing.T) {
 		},
 	}
 
-	errors := svc.ValidateTableMappings(mappings, origin, target)
+	errors := svc.ValidateTableMappings(mappings, origin, *NewSchemaService().BuildTargetSchemaDraft(target))
 	require.Len(t, errors, 1)
 	assert.Contains(t, errors[0], "no transform rules")
 }
@@ -122,7 +122,7 @@ func TestValidateTableMappings_ConflictingRules(t *testing.T) {
 		},
 	}
 
-	errors := svc.ValidateTableMappings(mappings, origin, target)
+	errors := svc.ValidateTableMappings(mappings, origin, *NewSchemaService().BuildTargetSchemaDraft(target))
 	require.Len(t, errors, 1)
 	assert.Contains(t, errors[0], "conflicting rules")
 }

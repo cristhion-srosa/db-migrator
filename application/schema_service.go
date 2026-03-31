@@ -445,8 +445,12 @@ func (s *SchemaService) BuildChangePlan(
 ) (*entity.SchemaChangePlan, error) {
 	plan := &entity.SchemaChangePlan{}
 	liveByName := make(map[string]entity.TableInfo)
+	draftByName := make(map[string]entity.TargetTableDraft, len(draft.Tables))
 	for _, table := range live.Tables {
 		liveByName[table.Name] = table
+	}
+	for _, table := range draft.Tables {
+		draftByName[table.Name] = table
 	}
 	liveToDraftTableNames := make(map[string]string)
 	columnRenameMapsByLiveTable := make(map[string]map[string]string)
@@ -489,6 +493,8 @@ func (s *SchemaService) BuildChangePlan(
 	}
 
 	for _, draftTable := range draft.Tables {
+		schemaForeignKeys, pseudoDerived := schemaForeignKeysForTable(draftTable, draftByName)
+
 		for _, draftCol := range draftTable.Columns {
 			strategy := effectiveGenerationStrategy(draftCol, draftTable.PrimaryKey)
 			if strategy == "" {
@@ -530,13 +536,17 @@ func (s *SchemaService) BuildChangePlan(
 				Table:   draftTable.Name,
 				Details: fmt.Sprintf("Create table %s with %d columns", draftTable.Name, len(draftTable.Columns)),
 			})
-			for _, fk := range draftTable.ForeignKeys {
+			for _, fk := range schemaForeignKeys {
+				details := fmt.Sprintf("Add foreign key %s on %s", fk.Name, draftTable.Name)
+				if pseudoDerived[fk.Name] {
+					details = fmt.Sprintf("Add foreign key %s on %s (derived from pseudo foreign key)", fk.Name, draftTable.Name)
+				}
 				fkOps = append(fkOps, entity.SchemaOperation{
 					Type:           "add_foreign_key",
 					Table:          draftTable.Name,
 					ConstraintName: fk.Name,
 					Column:         firstOrEmpty(fk.LocalColumns()),
-					Details:        fmt.Sprintf("Add foreign key %s on %s", fk.Name, draftTable.Name),
+					Details:        details,
 				})
 			}
 			continue
@@ -692,9 +702,16 @@ func (s *SchemaService) BuildChangePlan(
 		uniqueOps = append(uniqueOps, uniqueChanges...)
 		plan.Warnings = append(plan.Warnings, uniqueWarnings...)
 
-		fkChanges, fkWarnings, err := s.diffForeignKeys(getExactRowCount, liveTable, draftTable, columnRenameMap, liveToDraftTableNames, columnRenameMapsByLiveTable)
+		schemaDraftTable := draftTable
+		schemaDraftTable.ForeignKeys = schemaForeignKeys
+		fkChanges, fkWarnings, err := s.diffForeignKeys(getExactRowCount, liveTable, schemaDraftTable, columnRenameMap, liveToDraftTableNames, columnRenameMapsByLiveTable)
 		if err != nil {
 			return nil, err
+		}
+		for index := range fkChanges {
+			if pseudoDerived[fkChanges[index].ConstraintName] {
+				fkChanges[index].Details = fmt.Sprintf("%s (derived from pseudo foreign key)", fkChanges[index].Details)
+			}
 		}
 		fkOps = append(fkOps, fkChanges...)
 		plan.Warnings = append(plan.Warnings, fkWarnings...)
@@ -1400,6 +1417,36 @@ func targetFKDraftFromInfo(fk entity.FKInfo, liveName string) entity.TargetFKDra
 	}
 }
 
+func schemaForeignKeysForTable(
+	table entity.TargetTableDraft,
+	draftByName map[string]entity.TargetTableDraft,
+) ([]entity.TargetFKDraft, map[string]bool) {
+	foreignKeys := make([]entity.TargetFKDraft, 0, len(table.ForeignKeys)+len(table.PseudoForeignKeys))
+	foreignKeys = append(foreignKeys, table.ForeignKeys...)
+	pseudoDerived := make(map[string]bool)
+
+	for _, pseudo := range table.PseudoForeignKeys {
+		if !pseudo.CreateRealConstraint {
+			continue
+		}
+		referencedTable, ok := draftByName[pseudo.ReferencedTable]
+		if !ok || len(referencedTable.PrimaryKey) == 0 {
+			continue
+		}
+		foreignKeys = append(foreignKeys, entity.TargetFKDraft{
+			Name:              pseudo.Name,
+			Columns:           append([]string(nil), pseudo.Columns...),
+			ColumnName:        firstOrEmpty(pseudo.Columns),
+			ReferencedTable:   pseudo.ReferencedTable,
+			ReferencedColumns: append([]string(nil), referencedTable.PrimaryKey...),
+			ReferencedColumn:  firstOrEmpty(referencedTable.PrimaryKey),
+		})
+		pseudoDerived[pseudo.Name] = true
+	}
+
+	return foreignKeys, pseudoDerived
+}
+
 func fkInfoFromDraft(fk entity.TargetFKDraft) entity.FKInfo {
 	localColumns := fk.LocalColumns()
 	remoteColumns := fk.RemoteColumns()
@@ -1491,6 +1538,15 @@ func cloneTargetSchemaDraft(draft entity.TargetSchemaDraft) entity.TargetSchemaD
 				ReferencedColumn:  firstOrEmpty(fk.RemoteColumns()),
 			})
 		}
+		for _, pseudo := range table.PseudoForeignKeys {
+			nextTable.PseudoForeignKeys = append(nextTable.PseudoForeignKeys, entity.TargetPseudoFKDraft{
+				Name:                 pseudo.Name,
+				Columns:              append([]string(nil), pseudo.Columns...),
+				ReferencedTable:      pseudo.ReferencedTable,
+				OnMissingAction:      pseudo.OnMissingAction,
+				CreateRealConstraint: pseudo.CreateRealConstraint,
+			})
+		}
 		cloned.Tables = append(cloned.Tables, nextTable)
 	}
 	return cloned
@@ -1518,6 +1574,15 @@ func remapDraftForeignKeyReferences(draft *entity.TargetSchemaDraft) {
 			}
 			if remapped, ok := tableNamesByOrigin[referencedTable]; ok {
 				draft.Tables[tableIndex].ForeignKeys[fkIndex].ReferencedTable = remapped
+			}
+		}
+		for pseudoIndex := range draft.Tables[tableIndex].PseudoForeignKeys {
+			referencedTable := draft.Tables[tableIndex].PseudoForeignKeys[pseudoIndex].ReferencedTable
+			if tableNames[referencedTable] {
+				continue
+			}
+			if remapped, ok := tableNamesByOrigin[referencedTable]; ok {
+				draft.Tables[tableIndex].PseudoForeignKeys[pseudoIndex].ReferencedTable = remapped
 			}
 		}
 	}

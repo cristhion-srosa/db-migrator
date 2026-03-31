@@ -16,13 +16,22 @@ import (
 
 // Reuses mock from engine tests via interface
 type mockDB struct {
-	rows           []map[string]interface{}
-	rowsByTable    map[string][]map[string]interface{}
-	insertPK       int64
-	insertErr      error
-	inserts        []map[string]interface{}
-	insertsByTable map[string][]map[string]interface{}
-	fetchCalls     []port.FetchRowsRequest
+	rows                []map[string]interface{}
+	rowsByTable         map[string][]map[string]interface{}
+	insertPK            int64
+	insertErr           error
+	inserts             []map[string]interface{}
+	insertsByTable      map[string][]map[string]interface{}
+	fetchCalls          []port.FetchRowsRequest
+	duplicateCountCalls []duplicateCountCall
+	countDuplicatesFunc func(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error)
+}
+
+type duplicateCountCall struct {
+	table1 string
+	cols1  []string
+	table2 string
+	cols2  []string
 }
 
 func (m *mockDB) Driver() string                                                 { return "postgres" }
@@ -117,6 +126,15 @@ func (m *mockDB) CountWhere(ctx context.Context, table, condition string) (int64
 	return 0, nil
 }
 func (m *mockDB) CountDuplicatesAcrossTables(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
+	m.duplicateCountCalls = append(m.duplicateCountCalls, duplicateCountCall{
+		table1: table1,
+		cols1:  append([]string(nil), cols1...),
+		table2: table2,
+		cols2:  append([]string(nil), cols2...),
+	})
+	if m.countDuplicatesFunc != nil {
+		return m.countDuplicatesFunc(ctx, table1, cols1, table2, cols2)
+	}
 	return 0, nil
 }
 func (m *mockDB) DisableFKChecks(ctx context.Context) error { return nil }
@@ -130,6 +148,45 @@ func (m *mockDB) RenderSchemaPlan(live *entity.SchemaInfo, draft entity.TargetSc
 func (m *mockDB) ApplySchemaPlan(ctx context.Context, plan entity.SchemaChangePlan) error { return nil }
 func (m *mockDB) RollbackSchemaPlan(ctx context.Context, plan entity.SchemaChangePlan) error {
 	return nil
+}
+
+type validationMockDB struct {
+	mockDB
+	countWhere map[string]int64
+	rowCounts  map[string]int64
+}
+
+func (m *validationMockDB) CountWhere(ctx context.Context, table, condition string) (int64, error) {
+	if m.countWhere != nil {
+		if count, ok := m.countWhere[table+":"+condition]; ok {
+			return count, nil
+		}
+	}
+	return m.mockDB.CountWhere(ctx, table, condition)
+}
+
+func (m *validationMockDB) GetRowCount(ctx context.Context, table string) (int64, error) {
+	if m.rowCounts != nil {
+		if count, ok := m.rowCounts[table]; ok {
+			return count, nil
+		}
+	}
+	return m.mockDB.GetRowCount(ctx, table)
+}
+
+func emittedLogMessages(emitter *event.MockEmitter) []string {
+	messages := make([]string, 0, len(emitter.Events))
+	for _, entry := range emitter.Events {
+		if entry.Name != "migration:log" {
+			continue
+		}
+		logEntry, ok := entry.Data.(entity.LogEntry)
+		if !ok {
+			continue
+		}
+		messages = append(messages, logEntry.Message)
+	}
+	return messages
 }
 
 type mockDBBulkSession struct {
@@ -271,12 +328,373 @@ func TestMigrationService_BuildPlan(t *testing.T) {
 		{ID: "2", OriginTable: "orders", TargetTable: "t_orders"},
 	}
 
-	plan := svc.BuildPlan(mappings, schema)
+	plan, err := svc.BuildPlan(context.Background(), mappings, schema, entity.TargetSchemaDraft{})
+	require.NoError(t, err)
 
 	require.Len(t, plan.Steps, 2)
 	// Users should come before orders (FK dependency)
 	assert.Equal(t, "users", plan.Steps[0].TableMapping.OriginTable)
 	assert.Equal(t, "orders", plan.Steps[1].TableMapping.OriginTable)
+}
+
+func TestMigrationService_BuildPlan_PseudoFKAmbiguityUsesTargetKeyProjection(t *testing.T) {
+	origin := &mockDB{
+		countDuplicatesFunc: func(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
+			assert.Equal(t, "accounts_a", table1)
+			assert.Equal(t, []string{"legacy_account_id", "legacy_tenant_id"}, cols1)
+			assert.Equal(t, "accounts_b", table2)
+			assert.Equal(t, []string{"id", "tenant_id"}, cols2)
+			return 0, nil
+		},
+	}
+	emitter := event.NewMockEmitter()
+	svc := NewMigrationService(origin, &mockDB{}, emitter)
+
+	mappings, schema, draft := compositePseudoFKAmbiguityFixture()
+
+	_, err := svc.BuildPlan(context.Background(), mappings, schema, draft)
+	require.NoError(t, err)
+	require.Len(t, origin.duplicateCountCalls, 1)
+	assert.Equal(t, []string{"legacy_account_id", "legacy_tenant_id"}, origin.duplicateCountCalls[0].cols1)
+	assert.Equal(t, []string{"id", "tenant_id"}, origin.duplicateCountCalls[0].cols2)
+}
+
+func TestMigrationService_BuildPlan_PseudoFKAmbiguityRejectsProjectedCollisions(t *testing.T) {
+	origin := &mockDB{
+		countDuplicatesFunc: func(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error) {
+			assert.Equal(t, "accounts_a", table1)
+			assert.Equal(t, []string{"legacy_account_id", "legacy_tenant_id"}, cols1)
+			assert.Equal(t, "accounts_b", table2)
+			assert.Equal(t, []string{"id", "tenant_id"}, cols2)
+			return 1, nil
+		},
+	}
+	emitter := event.NewMockEmitter()
+	svc := NewMigrationService(origin, &mockDB{}, emitter)
+
+	mappings, schema, draft := compositePseudoFKAmbiguityFixture()
+
+	_, err := svc.BuildPlan(context.Background(), mappings, schema, draft)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is ambiguous")
+}
+
+func compositePseudoFKAmbiguityFixture() ([]entity.TableMapping, *entity.SchemaInfo, entity.TargetSchemaDraft) {
+	mappings := []entity.TableMapping{
+		{
+			ID:          "accounts_a",
+			OriginTable: "accounts_a",
+			TargetTable: "t_accounts",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "legacy_tenant_id", TargetColumn: "tenant_id"},
+				{OriginColumn: "legacy_account_id", TargetColumn: "account_id"},
+			},
+		},
+		{
+			ID:          "accounts_b",
+			OriginTable: "accounts_b",
+			TargetTable: "t_accounts",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "account_id"},
+				{OriginColumn: "tenant_id", TargetColumn: "tenant_id"},
+			},
+		},
+		{
+			ID:          "orders",
+			OriginTable: "orders",
+			TargetTable: "t_orders",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "account_id", TargetColumn: "account_id"},
+				{OriginColumn: "tenant_id", TargetColumn: "tenant_id"},
+			},
+		},
+	}
+	schema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "accounts_a", RowCount: 1, PrimaryKey: []string{"legacy_tenant_id", "legacy_account_id"}},
+			{Name: "accounts_b", RowCount: 1, PrimaryKey: []string{"id", "tenant_id"}},
+			{Name: "orders", RowCount: 1, PrimaryKey: []string{"id"}},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "t_accounts",
+				PrimaryKey: []string{"account_id", "tenant_id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "account_id", DataType: "integer", IsPrimaryKey: true},
+					{Name: "tenant_id", DataType: "integer", IsPrimaryKey: true},
+				},
+			},
+			{
+				Name: "t_orders",
+				Columns: []entity.TargetColumnDraft{
+					{Name: "account_id", DataType: "integer", IsNullable: true},
+					{Name: "tenant_id", DataType: "integer", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{{
+					Name:            "orders_account_pseudo_fk",
+					Columns:         []string{"account_id", "tenant_id"},
+					ReferencedTable: "t_accounts",
+					OnMissingAction: entity.PseudoFKOnMissingKeepOld,
+				}},
+			},
+		},
+	}
+
+	return mappings, schema, draft
+}
+
+func TestMigrationService_ValidateData_SkipsPseudoValidationWhenDraftHasNoPseudoFKs(t *testing.T) {
+	origin := &validationMockDB{
+		countWhere: map[string]int64{
+			"a:created_at IS NULL": 1,
+		},
+	}
+	target := &mockDB{}
+	emitter := event.NewMockEmitter()
+
+	svc := NewMigrationService(origin, target, emitter)
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{
+				Name:     "a",
+				RowCount: 1,
+				ForeignKeys: []entity.FKInfo{
+					{ColumnName: "b_id", ReferencedTable: "b"},
+				},
+			},
+			{
+				Name:     "b",
+				RowCount: 1,
+				ForeignKeys: []entity.FKInfo{
+					{ColumnName: "a_id", ReferencedTable: "a"},
+				},
+			},
+		},
+	}
+	mappings := []entity.TableMapping{
+		{
+			ID:          "a",
+			OriginTable: "a",
+			TargetTable: "t_a",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "created_at", TargetColumn: "created_at", OriginType: "date", TargetType: "date"},
+			},
+		},
+		{
+			ID:          "b",
+			OriginTable: "b",
+			TargetTable: "t_b",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+			},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "t_a",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+					{Name: "created_at", DataType: "date", IsNullable: false},
+				},
+			},
+			{
+				Name:       "t_b",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+				},
+			},
+		},
+	}
+
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Issues, 1)
+	assert.Equal(t, "null_not_null", result.Issues[0].IssueType)
+	assert.Equal(t, int64(1), result.Issues[0].AffectedRows)
+}
+
+func TestMigrationService_ValidateData_AllowsPseudoFKFallbackWhenReferencedTargetTableIsDraftOnly(t *testing.T) {
+	origin := &validationMockDB{
+		mockDB: mockDB{
+			rowsByTable: map[string][]map[string]interface{}{
+				"usuario": {
+					{"id_usuario": int64(1)},
+				},
+				"empresa_checkin": {
+					{"id": int64(10), "id_usuario_atualizacao": int64(1)},
+				},
+			},
+		},
+	}
+	target := &mockDB{}
+	emitter := event.NewMockEmitter()
+
+	svc := NewMigrationService(origin, target, emitter)
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{
+				Name:       "usuario",
+				RowCount:   1,
+				PrimaryKey: []string{"id_usuario"},
+			},
+			{
+				Name:       "empresa_checkin",
+				RowCount:   1,
+				PrimaryKey: []string{"id"},
+			},
+		},
+	}
+	targetSchema := &entity.SchemaInfo{}
+	mappings := []entity.TableMapping{
+		{
+			ID:          "usuario",
+			OriginTable: "usuario",
+			TargetTable: "usuario",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id_usuario", TargetColumn: "id_usuario", OriginType: "int", TargetType: "int"},
+			},
+		},
+		{
+			ID:          "empresa_checkin",
+			OriginTable: "empresa_checkin",
+			TargetTable: "empresa_checkin",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "id_usuario_atualizacao", TargetColumn: "id_usuario_atualizacao", OriginType: "int", TargetType: "int"},
+			},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "usuario",
+				PrimaryKey: []string{"id_usuario"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id_usuario", DataType: "integer", IsPrimaryKey: true},
+				},
+			},
+			{
+				Name:       "empresa_checkin",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+					{Name: "id_usuario_atualizacao", DataType: "integer", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{
+					{
+						Name:            "empresa_checkin_pseudo_fk_1",
+						Columns:         []string{"id_usuario_atualizacao"},
+						ReferencedTable: "usuario",
+						OnMissingAction: entity.PseudoFKOnMissingKeepOld,
+					},
+				},
+			},
+		},
+	}
+
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, targetSchema, draft)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Issues, 0)
+	require.NotEmpty(t, origin.fetchCalls)
+	for _, call := range origin.fetchCalls {
+		assert.Equal(t, pseudoFKValidationBatchSize, call.Limit)
+	}
+	require.Len(t, target.fetchCalls, 0)
+	assert.Contains(t, emittedLogMessages(emitter), "Scanning empresa_checkin -> empresa_checkin for pseudo foreign keys: empresa_checkin_pseudo_fk_1")
+}
+
+func TestMigrationService_ValidateData_MatchesPseudoFKOriginTuplesInReferencedOriginPKOrder(t *testing.T) {
+	origin := &validationMockDB{
+		mockDB: mockDB{
+			rowsByTable: map[string][]map[string]interface{}{
+				"customer_accounts": {
+					{"account_tenant_id": int64(7), "account_id": int64(1)},
+				},
+				"orders": {
+					{"id": int64(10), "customer_account_id": int64(1), "customer_tenant_id": int64(7)},
+				},
+			},
+		},
+	}
+	target := &mockDB{}
+	emitter := event.NewMockEmitter()
+
+	svc := NewMigrationService(origin, target, emitter)
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{
+				Name:       "customer_accounts",
+				RowCount:   1,
+				PrimaryKey: []string{"account_tenant_id", "account_id"},
+			},
+			{
+				Name:       "orders",
+				RowCount:   1,
+				PrimaryKey: []string{"id"},
+			},
+		},
+	}
+	mappings := []entity.TableMapping{
+		{
+			ID:          "customer_accounts",
+			OriginTable: "customer_accounts",
+			TargetTable: "t_accounts",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "account_tenant_id", TargetColumn: "tenant_id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "account_id", TargetColumn: "account_id", OriginType: "int", TargetType: "int"},
+			},
+		},
+		{
+			ID:          "orders",
+			OriginTable: "orders",
+			TargetTable: "t_orders",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "customer_account_id", TargetColumn: "account_id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "customer_tenant_id", TargetColumn: "tenant_id", OriginType: "int", TargetType: "int"},
+			},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "t_accounts",
+				PrimaryKey: []string{"account_id", "tenant_id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "account_id", DataType: "integer", IsPrimaryKey: true},
+					{Name: "tenant_id", DataType: "integer", IsPrimaryKey: true},
+				},
+			},
+			{
+				Name: "t_orders",
+				Columns: []entity.TargetColumnDraft{
+					{Name: "account_id", DataType: "integer", IsNullable: true},
+					{Name: "tenant_id", DataType: "integer", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{{
+					Name:            "orders_account_pseudo_fk",
+					Columns:         []string{"account_id", "tenant_id"},
+					ReferencedTable: "t_accounts",
+					OnMissingAction: entity.PseudoFKOnMissingKeepOld,
+				}},
+			},
+		},
+	}
+
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Issues, 0)
 }
 
 func TestMigrationService_Execute(t *testing.T) {

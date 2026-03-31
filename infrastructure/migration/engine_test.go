@@ -1704,6 +1704,337 @@ func TestEngine_FailsEarlyWhenDuplicateSkipNeedsNewPKWithoutCoveredUniqueConstra
 	assert.Empty(t, target.insertCalls)
 }
 
+func TestEngine_RewritesPseudoForeignKeyThroughTracker(t *testing.T) {
+	origin := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"customers": {
+				{"id": int64(1), "name": "Alice"},
+			},
+			"orders": {
+				{"id": int64(10), "customer_id": int64(1)},
+			},
+		},
+	}
+	target := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"t_customers": {},
+		},
+	}
+	engine := NewEngine(origin, target, NewIDTracker(), &mockEmitter{})
+	engine.SetOriginPKs(map[string][]string{
+		"customers": {"id"},
+		"orders":    {"id"},
+	})
+	engine.SetTargetTables(map[string]entity.TableInfo{
+		"t_customers": {
+			Name:       "t_customers",
+			PrimaryKey: []string{"id"},
+			Columns: []entity.ColumnInfo{
+				{Name: "id", DataType: "uuid", IsPrimaryKey: true},
+				{Name: "name", DataType: "text"},
+			},
+		},
+		"t_orders": {
+			Name: "t_orders",
+			Columns: []entity.ColumnInfo{
+				{Name: "customer_id", DataType: "uuid", IsNullable: true},
+			},
+		},
+	})
+
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{
+			{
+				Order: 1,
+				TableMapping: entity.TableMapping{
+					ID:          "customers",
+					OriginTable: "customers",
+					TargetTable: "t_customers",
+					ColumnMappings: []entity.ColumnMapping{
+						{OriginColumn: "name", TargetColumn: "name"},
+					},
+				},
+				OriginRowCount: 1,
+			},
+			{
+				Order: 2,
+				TableMapping: entity.TableMapping{
+					ID:          "orders",
+					OriginTable: "orders",
+					TargetTable: "t_orders",
+					ColumnMappings: []entity.ColumnMapping{
+						{OriginColumn: "customer_id", TargetColumn: "customer_id", OriginType: "integer", TargetType: "uuid"},
+					},
+				},
+				OriginRowCount: 1,
+				PseudoForeignKeys: []entity.CompiledPseudoFKPlan{{
+					IssueID:                "pseudo_fk_partial_tuple:orders:t_orders:orders_customer_fk:customer_id",
+					Name:                   "orders_customer_fk",
+					TargetTable:            "t_orders",
+					LocalTargetColumns:     []string{"customer_id"},
+					LocalOriginColumns:     []string{"customer_id"},
+					ReferencedTargetTable:  "t_customers",
+					ReferencedTargetPK:     []string{"id"},
+					ReferencedOriginTables: []string{"customers"},
+					OnMissingAction:        entity.PseudoFKOnMissingKeepOld,
+				}},
+			},
+		},
+	}
+
+	err := engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+	require.Len(t, target.insertCallsByTable["t_customers"], 1)
+	require.Len(t, target.insertCallsByTable["t_orders"], 1)
+
+	insertedCustomerID, ok := target.insertCallsByTable["t_customers"][0]["id"].(string)
+	require.True(t, ok)
+	assert.Equal(t, insertedCustomerID, target.insertCallsByTable["t_orders"][0]["customer_id"])
+}
+
+func TestEngine_RewritesPseudoForeignKeyWithReferencedOriginPKOrder(t *testing.T) {
+	origin := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"customer_accounts": {
+				{"account_tenant_id": int64(7), "account_id": int64(1)},
+			},
+			"orders": {
+				{"id": int64(10), "customer_account_id": int64(1), "customer_tenant_id": int64(7)},
+			},
+		},
+	}
+	target := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"t_accounts": {},
+		},
+		bulkCommit: func(spec entity.BulkLoadSpec, staged []entity.StagedRow) (entity.BulkLoadResult, error) {
+			result := entity.BulkLoadResult{InsertedRows: int64(len(staged))}
+			if spec.TargetTable != "t_accounts" {
+				return result, nil
+			}
+			for _, row := range staged {
+				result.IDMappings = append(result.IDMappings, entity.BulkLoadResolvedID{
+					OriginPKToken: row.OriginPKToken,
+					TargetPK:      []interface{}{"acct-1", "tenant-7"},
+				})
+			}
+			return result, nil
+		},
+	}
+	engine := NewEngine(origin, target, NewIDTracker(), &mockEmitter{})
+	engine.SetOriginPKs(map[string][]string{
+		"customer_accounts": {"account_tenant_id", "account_id"},
+		"orders":            {"id"},
+	})
+	engine.SetTargetTables(map[string]entity.TableInfo{
+		"t_accounts": {
+			Name:       "t_accounts",
+			PrimaryKey: []string{"account_id", "tenant_id"},
+			Columns: []entity.ColumnInfo{
+				{Name: "account_id", DataType: "text", IsPrimaryKey: true},
+				{Name: "tenant_id", DataType: "text", IsPrimaryKey: true},
+			},
+		},
+		"t_orders": {
+			Name: "t_orders",
+			Columns: []entity.ColumnInfo{
+				{Name: "account_id", DataType: "text", IsNullable: true},
+				{Name: "tenant_id", DataType: "text", IsNullable: true},
+			},
+		},
+	})
+
+	mappings := []entity.TableMapping{
+		{
+			ID:          "customer_accounts",
+			OriginTable: "customer_accounts",
+			TargetTable: "t_accounts",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "account_tenant_id", TargetColumn: "tenant_id"},
+				{OriginColumn: "account_id", TargetColumn: "account_id"},
+			},
+		},
+		{
+			ID:          "orders",
+			OriginTable: "orders",
+			TargetTable: "t_orders",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "customer_account_id", TargetColumn: "account_id"},
+				{OriginColumn: "customer_tenant_id", TargetColumn: "tenant_id"},
+			},
+		},
+	}
+	schema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "customer_accounts", RowCount: 1, PrimaryKey: []string{"account_tenant_id", "account_id"}},
+			{Name: "orders", RowCount: 1, PrimaryKey: []string{"id"}},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "t_accounts",
+				PrimaryKey: []string{"account_id", "tenant_id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "account_id", DataType: "text", IsPrimaryKey: true},
+					{Name: "tenant_id", DataType: "text", IsPrimaryKey: true},
+				},
+			},
+			{
+				Name: "t_orders",
+				Columns: []entity.TargetColumnDraft{
+					{Name: "account_id", DataType: "text", IsNullable: true},
+					{Name: "tenant_id", DataType: "text", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{{
+					Name:            "orders_account_pseudo_fk",
+					Columns:         []string{"account_id", "tenant_id"},
+					ReferencedTable: "t_accounts",
+					OnMissingAction: entity.PseudoFKOnMissingKeepOld,
+				}},
+			},
+		},
+	}
+
+	plan, err := BuildPlan(mappings, schema, draft)
+	require.NoError(t, err)
+
+	err = engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+	require.Len(t, target.insertCallsByTable["t_orders"], 1)
+	assert.Equal(t, "acct-1", target.insertCallsByTable["t_orders"][0]["account_id"])
+	assert.Equal(t, "tenant-7", target.insertCallsByTable["t_orders"][0]["tenant_id"])
+}
+
+func TestEngine_SetsPseudoForeignKeyToNullWhenMissingTargetRow(t *testing.T) {
+	origin := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"orders": {
+				{"id": int64(10), "customer_id": int64(999)},
+			},
+		},
+	}
+	target := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"t_customers": {},
+		},
+	}
+	engine := NewEngine(origin, target, NewIDTracker(), &mockEmitter{})
+	engine.SetOriginPKs(map[string][]string{
+		"orders": {"id"},
+	})
+	engine.SetTargetTables(map[string]entity.TableInfo{
+		"t_customers": {
+			Name:       "t_customers",
+			PrimaryKey: []string{"id"},
+			Columns: []entity.ColumnInfo{
+				{Name: "id", DataType: "integer", IsPrimaryKey: true},
+			},
+		},
+		"t_orders": {
+			Name: "t_orders",
+			Columns: []entity.ColumnInfo{
+				{Name: "customer_id", DataType: "integer", IsNullable: true},
+			},
+		},
+	})
+
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{{
+			Order: 1,
+			TableMapping: entity.TableMapping{
+				ID:          "orders",
+				OriginTable: "orders",
+				TargetTable: "t_orders",
+				ColumnMappings: []entity.ColumnMapping{
+					{OriginColumn: "customer_id", TargetColumn: "customer_id", OriginType: "integer", TargetType: "integer"},
+				},
+			},
+			OriginRowCount: 1,
+			PseudoForeignKeys: []entity.CompiledPseudoFKPlan{{
+				IssueID:               "pseudo_fk_partial_tuple:orders:t_orders:orders_customer_fk:customer_id",
+				Name:                  "orders_customer_fk",
+				TargetTable:           "t_orders",
+				LocalTargetColumns:    []string{"customer_id"},
+				LocalOriginColumns:    []string{"customer_id"},
+				ReferencedTargetTable: "t_customers",
+				ReferencedTargetPK:    []string{"id"},
+				OnMissingAction:       entity.PseudoFKOnMissingSetNull,
+			}},
+		}},
+	}
+
+	err := engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+	require.Len(t, target.insertCallsByTable["t_orders"], 1)
+	assert.Nil(t, target.insertCallsByTable["t_orders"][0]["customer_id"])
+}
+
+func TestEngine_AppliesPseudoForeignKeyPartialTupleResolution(t *testing.T) {
+	origin := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"orders": {
+				{"id": int64(10), "company_id": int64(1), "customer_id": nil},
+			},
+		},
+	}
+	target := &mockDatabasePort{}
+	engine := NewEngine(origin, target, NewIDTracker(), &mockEmitter{})
+	engine.SetOriginPKs(map[string][]string{
+		"orders": {"id"},
+	})
+	engine.SetTargetTables(map[string]entity.TableInfo{
+		"t_accounts": {
+			Name:       "t_accounts",
+			PrimaryKey: []string{"company_id", "customer_id"},
+			Columns: []entity.ColumnInfo{
+				{Name: "company_id", DataType: "integer", IsPrimaryKey: true},
+				{Name: "customer_id", DataType: "integer", IsPrimaryKey: true},
+			},
+		},
+		"t_orders": {
+			Name: "t_orders",
+			Columns: []entity.ColumnInfo{
+				{Name: "company_id", DataType: "integer", IsNullable: true},
+				{Name: "customer_id", DataType: "integer", IsNullable: true},
+			},
+		},
+	})
+
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{{
+			Order: 1,
+			TableMapping: entity.TableMapping{
+				ID:          "orders",
+				OriginTable: "orders",
+				TargetTable: "t_orders",
+				ColumnMappings: []entity.ColumnMapping{
+					{OriginColumn: "company_id", TargetColumn: "company_id", OriginType: "integer", TargetType: "integer"},
+					{OriginColumn: "customer_id", TargetColumn: "customer_id", OriginType: "integer", TargetType: "integer"},
+				},
+			},
+			OriginRowCount: 1,
+			PseudoForeignKeys: []entity.CompiledPseudoFKPlan{{
+				IssueID:               "pseudo_fk_partial_tuple:orders:t_orders:orders_account_fk:company_id\x00customer_id",
+				Name:                  "orders_account_fk",
+				TargetTable:           "t_orders",
+				LocalTargetColumns:    []string{"company_id", "customer_id"},
+				LocalOriginColumns:    []string{"company_id", "customer_id"},
+				ReferencedTargetTable: "t_accounts",
+				ReferencedTargetPK:    []string{"company_id", "customer_id"},
+				OnMissingAction:       entity.PseudoFKOnMissingKeepOld,
+				PartialNullResolution: entity.ValidationResolutionNullTuple,
+			}},
+		}},
+	}
+
+	err := engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+	require.Len(t, target.insertCallsByTable["t_orders"], 1)
+	assert.Nil(t, target.insertCallsByTable["t_orders"][0]["company_id"])
+	assert.Nil(t, target.insertCallsByTable["t_orders"][0]["customer_id"])
+}
+
 func stringPtr(value string) *string {
 	return &value
 }

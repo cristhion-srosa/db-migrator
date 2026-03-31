@@ -59,6 +59,7 @@ func renderSchemaPlan(
 	liveEnumsByName := mapEnumInfoByName(live.Enums)
 	draftByName := make(map[string]entity.TargetTableDraft)
 	for _, table := range draft.Tables {
+		table.ForeignKeys = append(append([]entity.TargetFKDraft(nil), table.ForeignKeys...), synthesizedPseudoForeignKeys(table, draft.Tables)...)
 		draftByName[table.Name] = table
 	}
 	draftEnumsByName := mapEnumInfoByName(draft.Enums)
@@ -654,6 +655,43 @@ func mustFindDraftForeignKey(
 		}
 	}
 	return entity.TargetTableDraft{}, entity.TargetFKDraft{}, fmt.Errorf("draft foreign key %s on %s not found", constraintName, tableName)
+}
+
+func synthesizedPseudoForeignKeys(
+	table entity.TargetTableDraft,
+	allTables []entity.TargetTableDraft,
+) []entity.TargetFKDraft {
+	if len(table.PseudoForeignKeys) == 0 {
+		return nil
+	}
+
+	pkByTable := make(map[string][]string, len(allTables))
+	for _, candidate := range allTables {
+		if len(candidate.PrimaryKey) == 0 {
+			continue
+		}
+		pkByTable[candidate.Name] = append([]string(nil), candidate.PrimaryKey...)
+	}
+
+	var foreignKeys []entity.TargetFKDraft
+	for _, pseudo := range table.PseudoForeignKeys {
+		if !pseudo.CreateRealConstraint {
+			continue
+		}
+		referencedPK := pkByTable[pseudo.ReferencedTable]
+		if len(referencedPK) == 0 {
+			continue
+		}
+		foreignKeys = append(foreignKeys, entity.TargetFKDraft{
+			Name:              pseudo.Name,
+			Columns:           append([]string(nil), pseudo.Columns...),
+			ColumnName:        firstOrEmpty(pseudo.Columns),
+			ReferencedTable:   pseudo.ReferencedTable,
+			ReferencedColumns: append([]string(nil), referencedPK...),
+			ReferencedColumn:  firstOrEmpty(referencedPK),
+		})
+	}
+	return foreignKeys
 }
 
 func execSchemaSQL(ctx context.Context, exec dbExecer, statements []string) error {

@@ -63,11 +63,23 @@ const dataIssues = ref<entity.ValidationIssue[]>([])
 const validatingData = ref(false)
 const issuesResolved = ref(false)
 const validationRun = ref(false)
+const validationError = ref('')
+
+function errorMessage(error: unknown): string {
+  if (typeof error === 'string' && error.trim()) return error
+  if (error instanceof Error && error.message.trim()) return error.message
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = String((error as { message?: unknown }).message || '').trim()
+    if (message) return message
+  }
+  return t('transformRulesPage.validationFailedGeneric')
+}
 
 async function runDataValidation() {
   validatingData.value = true
   dataIssues.value = []
   issuesResolved.value = false
+  validationError.value = ''
   clearLogs()
   subscribeRuntimeEvents({ log: true })
 
@@ -77,41 +89,21 @@ async function runDataValidation() {
       draftTargetSchema.value || new entity.TargetSchemaDraft({ tables: [] }),
     )
     if (result && result.issues && result.issues.length > 0) {
-      dataIssues.value = result.issues.map(i => {
-        i.resolution = 'ignore'
-        return i
-      })
+      dataIssues.value = result.issues.map(issue => new entity.ValidationIssue({
+        ...issue,
+        resolution: '',
+        defaultValue: issue.defaultValue || '',
+      }))
     }
     validationRun.value = true
   } catch (e) {
     console.error('Data validation failed:', e)
+    validationError.value = errorMessage(e)
     validationRun.value = true
   } finally {
     disposeRuntimeEvents()
     validatingData.value = false
   }
-}
-
-function issueLabel(issue: entity.ValidationIssue): string {
-  const count = formatNumber(issue.affectedRows)
-  switch (issue.issueType) {
-    case 'null_not_null':
-      return t('transformRulesPage.issueLabels.nullNotNull', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
-    case 'zero_date':
-      return t('transformRulesPage.issueLabels.zeroDate', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
-    case 'empty_numeric':
-      return t('transformRulesPage.issueLabels.emptyNumeric', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
-    case 'type_mismatch':
-      return t('transformRulesPage.issueLabels.typeMismatch', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
-    case 'unique_violation':
-      return t('transformRulesPage.issueLabels.uniqueViolation', { count, originTable: issue.originTable, originColumn: issue.originColumn, targetTable: issue.targetTable, targetColumn: issue.targetColumn })
-    default:
-      return t('transformRulesPage.issueLabels.fallback', { count, originTable: issue.originTable, originColumn: issue.originColumn })
-  }
-}
-
-function showNullOption(issue: entity.ValidationIssue): boolean {
-  return issue.issueType !== 'null_not_null'
 }
 
 function setResolution(index: number, resolution: string) {
@@ -121,7 +113,23 @@ function setResolution(index: number, resolution: string) {
   }
 }
 
+const actionableIssues = computed(() =>
+  dataIssues.value.filter(issue => (issue.allowedResolutions || []).length > 0)
+)
+
+const canApplyResolutions = computed(() =>
+  actionableIssues.value.every(issue => {
+    if (!issue.resolution) return false
+    if (issue.resolution === 'default') return !!issue.defaultValue?.trim()
+    return true
+  })
+)
+
 async function applyResolutions() {
+  if (actionableIssues.value.length === 0) {
+    issuesResolved.value = true
+    return
+  }
   try {
     const updated = await ApplyValidationResolutions(tableMappings.value, dataIssues.value)
     if (updated) {
@@ -136,9 +144,37 @@ async function applyResolutions() {
 const canProceed = computed(() => {
   if (mismatchedMappings.value.length > 0 && !allMismatchesHaveRules.value) return false
   if (!validationRun.value) return false
-  if (dataIssues.value.length > 0 && !issuesResolved.value) return false
+  if (validationError.value) return false
+  if (actionableIssues.value.length > 0 && !issuesResolved.value) return false
   return true
 })
+
+function issueMessage(issue: entity.ValidationIssue): string {
+  if (issue.message?.trim()) return issue.message
+  const count = formatNumber(issue.affectedRows)
+  const origin = issue.originColumns?.join(', ') || issue.originColumn || ''
+  const target = issue.targetColumns?.join(', ') || issue.targetColumn || ''
+  return t('transformRulesPage.issueLabels.fallback', { count, originTable: issue.originTable, originColumn: origin, targetTable: issue.targetTable, targetColumn: target })
+}
+
+function resolutionLabel(resolution: string): string {
+  switch (resolution) {
+    case 'skip':
+      return t('transformRulesPage.issueActions.skipRows')
+    case 'default':
+      return t('transformRulesPage.issueActions.setDefault')
+    case 'null':
+      return t('transformRulesPage.issueActions.convertToNull')
+    case 'ignore':
+      return t('transformRulesPage.issueActions.ignore')
+    case 'skip_row':
+      return t('transformRulesPage.issueActions.skipRow')
+    case 'null_tuple':
+      return t('transformRulesPage.issueActions.nullTuple')
+    default:
+      return resolution
+  }
+}
 
 onUnmounted(() => {
   disposeRuntimeEvents()
@@ -172,7 +208,7 @@ onUnmounted(() => {
       <p class="section-subtitle">{{ t('transformRulesPage.dataValidationSubtitle') }}</p>
 
       <button
-        v-if="!validatingData && !validationRun"
+        v-if="!validatingData && (!validationRun || !!validationError)"
         @click="runDataValidation"
         class="btn-validate"
       >
@@ -183,32 +219,23 @@ onUnmounted(() => {
         {{ t('transformRulesPage.validating') }}
       </div>
 
+      <div v-if="validationError && !validatingData" class="validation-error">
+        {{ t('transformRulesPage.validationFailed', { error: validationError }) }}
+      </div>
+
       <div v-if="dataIssues.length > 0 && !issuesResolved" class="issues-container">
         <div v-for="(issue, idx) in dataIssues" :key="idx" class="card">
-          <div class="issue-label">{{ issueLabel(issue) }}</div>
-          <div class="issue-actions">
+          <div class="issue-label">{{ issueMessage(issue) }}</div>
+          <div v-if="(issue.allowedResolutions || []).length > 0" class="issue-actions">
             <button
-              @click="setResolution(idx, 'skip')"
-              :class="{ active: issue.resolution === 'skip' }"
+              v-for="resolution in issue.allowedResolutions || []"
+              :key="resolution"
+              @click="setResolution(idx, resolution)"
+              :class="{ active: issue.resolution === resolution }"
               class="btn-action"
-            >{{ t('transformRulesPage.issueActions.skipRows') }}</button>
-            <button
-              @click="setResolution(idx, 'default')"
-              :class="{ active: issue.resolution === 'default' }"
-              class="btn-action"
-            >{{ t('transformRulesPage.issueActions.setDefault') }}</button>
-            <button
-              v-if="showNullOption(issue)"
-              @click="setResolution(idx, 'null')"
-              :class="{ active: issue.resolution === 'null' }"
-              class="btn-action"
-            >{{ t('transformRulesPage.issueActions.convertToNull') }}</button>
-            <button
-              @click="setResolution(idx, 'ignore')"
-              :class="{ active: issue.resolution === 'ignore' }"
-              class="btn-action btn-ignore"
-            >{{ t('transformRulesPage.issueActions.ignore') }}</button>
+            >{{ resolutionLabel(resolution) }}</button>
           </div>
+          <div v-else class="issue-hint">{{ t('transformRulesPage.noActionsNeeded') }}</div>
           <div v-if="issue.resolution === 'default'" class="default-input">
             <input
               v-model="issue.defaultValue"
@@ -218,10 +245,15 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <button @click="applyResolutions" class="btn-apply">{{ t('transformRulesPage.issueActions.applyResolutions') }}</button>
+        <button
+          v-if="actionableIssues.length > 0"
+          @click="applyResolutions"
+          :disabled="!canApplyResolutions"
+          class="btn-apply"
+        >{{ t('transformRulesPage.issueActions.applyResolutions') }}</button>
       </div>
 
-      <div v-if="validationRun && dataIssues.length === 0 && !validatingData" class="validation-ok">
+      <div v-if="validationRun && dataIssues.length === 0 && !validatingData && !validationError" class="validation-ok">
         {{ t('transformRulesPage.noIssues') }}
       </div>
 
@@ -375,6 +407,16 @@ h3 {
   padding: 14px;
   background: rgba(166, 227, 161, 0.1);
   color: var(--color-accent-green);
+  border-radius: 8px;
+  text-align: center;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.validation-error {
+  padding: 14px;
+  background: rgba(243, 139, 168, 0.12);
+  color: var(--color-accent-red);
   border-radius: 8px;
   text-align: center;
   font-weight: 600;

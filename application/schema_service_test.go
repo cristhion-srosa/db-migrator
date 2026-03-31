@@ -374,6 +374,77 @@ func TestSchemaServiceBuildChangePlanDefersForeignKeysForNewTables(t *testing.T)
 	assert.Equal(t, "add_foreign_key", plan.Operations[2].Type)
 }
 
+func TestSchemaServiceBuildChangePlanSynthesizesPseudoForeignKeyConstraintWhenEnabled(t *testing.T) {
+	svc := NewSchemaService()
+	target := &schemaPlanDBStub{rowCounts: map[string]int64{}}
+
+	plan, err := svc.BuildChangePlan(context.Background(), &entity.SchemaInfo{}, entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "customers",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "uuid", IsNullable: false, IsPrimaryKey: true},
+				},
+			},
+			{
+				Name: "orders",
+				Columns: []entity.TargetColumnDraft{
+					{Name: "customer_id", DataType: "uuid", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{{
+					Name:                 "orders_customer_pseudo_fk",
+					Columns:              []string{"customer_id"},
+					ReferencedTable:      "customers",
+					OnMissingAction:      entity.PseudoFKOnMissingSetNull,
+					CreateRealConstraint: true,
+				}},
+			},
+		},
+	}, target)
+	require.NoError(t, err)
+	require.False(t, plan.Blocked)
+
+	require.Len(t, plan.Operations, 3)
+	assert.Equal(t, "add_foreign_key", plan.Operations[2].Type)
+	assert.Contains(t, plan.Operations[2].Details, "derived from pseudo foreign key")
+}
+
+func TestSchemaServiceBuildChangePlanSkipsPseudoForeignKeyConstraintWhenDisabled(t *testing.T) {
+	svc := NewSchemaService()
+	target := &schemaPlanDBStub{rowCounts: map[string]int64{}}
+
+	plan, err := svc.BuildChangePlan(context.Background(), &entity.SchemaInfo{}, entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "customers",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "uuid", IsNullable: false, IsPrimaryKey: true},
+				},
+			},
+			{
+				Name: "orders",
+				Columns: []entity.TargetColumnDraft{
+					{Name: "customer_id", DataType: "uuid", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{{
+					Name:            "orders_customer_pseudo_fk",
+					Columns:         []string{"customer_id"},
+					ReferencedTable: "customers",
+					OnMissingAction: entity.PseudoFKOnMissingKeepOld,
+				}},
+			},
+		},
+	}, target)
+	require.NoError(t, err)
+	require.False(t, plan.Blocked)
+
+	require.Len(t, plan.Operations, 2)
+	assert.Equal(t, "create_table", plan.Operations[0].Type)
+	assert.Equal(t, "create_table", plan.Operations[1].Type)
+}
+
 func TestSchemaServiceBuildChangePlanCreatesEnumsBeforeTablesForPostgres(t *testing.T) {
 	svc := NewSchemaService()
 	target := &schemaPlanDBStub{rowCounts: map[string]int64{}}

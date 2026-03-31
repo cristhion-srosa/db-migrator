@@ -10,6 +10,7 @@ export type TargetTableDraft = entity.TargetTableDraft
 export type TargetColumnDraft = entity.TargetColumnDraft
 export type TargetUniqueConstraintDraft = entity.TargetUniqueConstraintDraft
 export type TargetFKDraft = entity.TargetFKDraft
+export type TargetPseudoFKDraft = entity.TargetPseudoFKDraft
 export type ColumnTypeOption = entity.ColumnTypeOption
 
 const originSchema = ref<SchemaInfo | null>(null)
@@ -81,9 +82,15 @@ export function useSchema() {
           referencedColumn,
         })
       })
+      const pseudoForeignKeys = (table.pseudoForeignKeys || []).map(pseudo => new entity.TargetPseudoFKDraft({
+        ...pseudo,
+        referencedTable: pseudo.referencedTable === previousName ? normalizedNext.name : pseudo.referencedTable,
+      }))
+
       return new entity.TargetTableDraft({
         ...table,
         foreignKeys,
+        pseudoForeignKeys,
       })
     })
 
@@ -155,12 +162,18 @@ function normalizeTable(previousTable: TargetTableDraft, nextTable: TargetTableD
     ...fk,
     referencedTable: fk.referencedTable === previousTable.name ? nextName : fk.referencedTable,
   }))
+  const pseudoForeignKeys = (nextTable.pseudoForeignKeys || []).map(pseudo => new entity.TargetPseudoFKDraft({
+    ...pseudo,
+    referencedTable: pseudo.referencedTable === previousTable.name ? nextName : pseudo.referencedTable,
+  }))
+
   return syncPrimaryKeyFlags(new entity.TargetTableDraft({
     ...nextTable,
     name: nextName,
     columns,
     primaryKey,
     foreignKeys,
+    pseudoForeignKeys,
     rowCount: previousTable.rowCount,
   }))
 }

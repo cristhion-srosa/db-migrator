@@ -45,6 +45,8 @@ type Engine struct {
 	fetchBatchSize    int
 	insertBatchSize   int
 	preserveOriginIDs bool
+	// Cached live target PK tuples for pseudo-FK fallback checks.
+	targetPKTupleCache map[string]map[string]bool
 }
 
 type fkRewriteSpec struct {
@@ -60,18 +62,19 @@ func NewEngine(
 	emitter port.EventEmitterPort,
 ) *Engine {
 	return &Engine{
-		origin:           origin,
-		target:           target,
-		tracker:          tracker,
-		emitter:          emitter,
-		originFKs:        make(map[string][]entity.FKInfo),
-		originPKs:        make(map[string][]string),
-		targetPKs:        make(map[string][]string),
-		targetTables:     make(map[string]entity.TableInfo),
-		columnGeneration: make(map[string]string),
-		originToTarget:   make(map[string]string),
-		fetchBatchSize:   defaultFetchBatchSize,
-		insertBatchSize:  defaultInsertBatchSize,
+		origin:             origin,
+		target:             target,
+		tracker:            tracker,
+		emitter:            emitter,
+		originFKs:          make(map[string][]entity.FKInfo),
+		originPKs:          make(map[string][]string),
+		targetPKs:          make(map[string][]string),
+		targetTables:       make(map[string]entity.TableInfo),
+		columnGeneration:   make(map[string]string),
+		originToTarget:     make(map[string]string),
+		fetchBatchSize:     defaultFetchBatchSize,
+		insertBatchSize:    defaultInsertBatchSize,
+		targetPKTupleCache: make(map[string]map[string]bool),
 	}
 }
 
@@ -91,6 +94,11 @@ func (e *Engine) Execute(ctx context.Context, plan entity.MigrationPlan) error {
 		if count > 1 {
 			e.sharedTargets[target] = true
 		}
+	}
+	e.targetPKTupleCache = make(map[string]map[string]bool)
+
+	if err := e.preparePseudoFKTargetCaches(ctx, plan); err != nil {
+		return err
 	}
 
 	if e.wrapInTransaction {
@@ -142,6 +150,70 @@ func (e *Engine) Execute(ctx context.Context, plan entity.MigrationPlan) error {
 	}
 
 	e.emitter.Emit("migration:complete", nil)
+	return nil
+}
+
+func (e *Engine) preparePseudoFKTargetCaches(ctx context.Context, plan entity.MigrationPlan) error {
+	required := make(map[string][]string)
+	for _, step := range plan.Steps {
+		for _, pseudo := range step.PseudoForeignKeys {
+			if len(pseudo.ReferencedTargetPK) == 0 {
+				continue
+			}
+			if _, ok := required[pseudo.ReferencedTargetTable]; ok {
+				continue
+			}
+			required[pseudo.ReferencedTargetTable] = append([]string(nil), pseudo.ReferencedTargetPK...)
+		}
+	}
+
+	for tableName, pkColumns := range required {
+		if err := e.loadTargetPKTupleCache(ctx, tableName, pkColumns); err != nil {
+			return fmt.Errorf("load existing target keys for pseudo foreign keys on %s: %w", tableName, err)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) loadTargetPKTupleCache(ctx context.Context, tableName string, pkColumns []string) error {
+	if len(pkColumns) == 0 {
+		return nil
+	}
+	if _, ok := e.targetPKTupleCache[tableName]; ok {
+		return nil
+	}
+
+	cache := make(map[string]bool)
+	var afterCursor []interface{}
+	for {
+		req := port.FetchRowsRequest{
+			Columns: append([]string(nil), pkColumns...),
+			OrderBy: append([]string(nil), pkColumns...),
+			Limit:   e.fetchBatchSize,
+		}
+		if len(afterCursor) > 0 {
+			req.After = append([]interface{}(nil), afterCursor...)
+		}
+
+		rows, err := e.target.FetchRows(ctx, tableName, req)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			break
+		}
+
+		for _, row := range rows {
+			pkValue := tupleValuesFromRow(row, pkColumns)
+			if pkValue == nil {
+				continue
+			}
+			cache[FormatPKToken(pkValue)] = true
+		}
+		afterCursor = cursorValuesFromRow(rows[len(rows)-1], pkColumns)
+	}
+
+	e.targetPKTupleCache[tableName] = cache
 	return nil
 }
 
@@ -328,7 +400,7 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 		for _, row := range fetchedRows {
 			totalProcessed++
 
-			targetRow, err := e.transformRow(row, mapping, fkRewriteSpecs)
+			targetRow, skipRow, err := e.transformRow(ctx, row, mapping, fkRewriteSpecs, step.PseudoForeignKeys)
 			if err != nil {
 				rowJSON, _ := json.Marshal(row)
 				e.log("error", mapping.OriginTable, totalProcessed,
@@ -342,6 +414,10 @@ func (e *Engine) executeStep(ctx context.Context, step entity.MigrationStep, pla
 					Data:      string(rowJSON),
 				})
 				return fmt.Errorf("row %d in %s: %w", totalProcessed, mapping.OriginTable, err)
+			}
+			if skipRow {
+				e.log("info", mapping.OriginTable, totalProcessed, "Skipped row (pseudo foreign key resolution)")
+				continue
 			}
 
 			// Skip row if any SkipNullColumns have nil values
@@ -626,7 +702,14 @@ func targetPKRewrittenByFK(targetPKColumn string, specs []fkRewriteSpec) bool {
 	return false
 }
 
-func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMapping, fkRewriteSpecs []fkRewriteSpec) (map[string]interface{}, error) {
+func (e *Engine) transformRow(
+	ctx context.Context,
+	row map[string]interface{},
+	mapping entity.TableMapping,
+	fkRewriteSpecs []fkRewriteSpec,
+	pseudoSpecs []entity.CompiledPseudoFKPlan,
+) (map[string]interface{}, bool, error) {
+	_ = ctx
 	targetRow := make(map[string]interface{}, len(mapping.ColumnMappings))
 
 	for _, cm := range mapping.ColumnMappings {
@@ -636,7 +719,7 @@ func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMa
 		if cm.HasMismatch && len(cm.TransformRules) > 0 {
 			transformed, err := rule.ApplyRules(val, cm.TransformRules, cm.TargetType)
 			if err != nil {
-				return nil, fmt.Errorf("column %s: %w", cm.OriginColumn, err)
+				return nil, false, fmt.Errorf("column %s: %w", cm.OriginColumn, err)
 			}
 			val = transformed
 		}
@@ -655,12 +738,88 @@ func (e *Engine) transformRow(row map[string]interface{}, mapping entity.TableMa
 			continue
 		}
 		if err := applyFKRewrite(targetRow, spec.targetColumns, newID); err != nil {
-			return nil, fmt.Errorf("rewrite foreign key %s (%s): %w",
+			return nil, false, fmt.Errorf("rewrite foreign key %s (%s): %w",
 				strings.Join(spec.targetColumns, ","), spec.referencedOriginTable, err)
 		}
 	}
 
-	return targetRow, nil
+	for _, pseudo := range pseudoSpecs {
+		if len(pseudo.LocalTargetColumns) == 0 {
+			continue
+		}
+
+		switch tupleNullState(targetRow, pseudo.LocalTargetColumns) {
+		case tupleStateAllNull:
+			continue
+		case tupleStatePartialNull:
+			switch pseudo.PartialNullResolution {
+			case entity.ValidationResolutionSkipRow:
+				return nil, true, nil
+			case entity.ValidationResolutionNullTuple:
+				setTupleValues(targetRow, pseudo.LocalTargetColumns, nil)
+			}
+			continue
+		}
+
+		rewritten, err := e.resolvePseudoFKRewrite(row, pseudo)
+		if err != nil {
+			return nil, false, err
+		}
+		if rewritten != nil {
+			if err := applyFKRewrite(targetRow, pseudo.LocalTargetColumns, rewritten); err != nil {
+				return nil, false, fmt.Errorf("rewrite pseudo foreign key %s (%s): %w", pseudo.Name, pseudo.ReferencedTargetTable, err)
+			}
+			continue
+		}
+
+		if e.liveTargetTupleExists(pseudo.ReferencedTargetTable, targetRow, pseudo.LocalTargetColumns) {
+			continue
+		}
+
+		switch pseudo.OnMissingAction {
+		case entity.PseudoFKOnMissingSetNull:
+			setTupleValues(targetRow, pseudo.LocalTargetColumns, nil)
+		case entity.PseudoFKOnMissingKeepOld:
+			// Keep the current tuple as-is.
+		default:
+			return nil, false, fmt.Errorf("pseudo foreign key %s uses unsupported missing action %q", pseudo.Name, pseudo.OnMissingAction)
+		}
+	}
+
+	return targetRow, false, nil
+}
+
+func (e *Engine) resolvePseudoFKRewrite(row map[string]interface{}, pseudo entity.CompiledPseudoFKPlan) (interface{}, error) {
+	lookups := pseudo.OriginLookups()
+	if len(lookups) == 0 {
+		return nil, nil
+	}
+
+	for _, lookup := range lookups {
+		originTuple := tupleValuesFromRow(row, lookup.LocalOriginColumns)
+		if originTuple == nil {
+			continue
+		}
+		if newID, ok := e.tracker.Lookup(lookup.OriginTable, originTuple); ok {
+			return newID, nil
+		}
+	}
+
+	return nil, nil
+}
+
+func (e *Engine) liveTargetTupleExists(tableName string, targetRow map[string]interface{}, targetColumns []string) bool {
+	cache := e.targetPKTupleCache[tableName]
+	if len(cache) == 0 {
+		return false
+	}
+
+	tupleValue := tupleValuesFromTargetRow(targetRow, targetColumns)
+	if tupleValue == nil {
+		return false
+	}
+
+	return cache[FormatPKToken(tupleValue)]
 }
 
 func (e *Engine) fkLookupOriginColumns(fk entity.FKInfo) ([]string, bool) {
@@ -729,6 +888,60 @@ func tupleValuesFromRow(row map[string]interface{}, columns []string) interface{
 		values[i] = value
 	}
 	return values
+}
+
+func tupleValuesFromTargetRow(row map[string]interface{}, columns []string) interface{} {
+	if len(columns) == 0 {
+		return nil
+	}
+	if len(columns) == 1 {
+		return row[columns[0]]
+	}
+
+	values := make([]interface{}, len(columns))
+	for i, column := range columns {
+		value, ok := row[column]
+		if !ok || value == nil {
+			return nil
+		}
+		values[i] = value
+	}
+	return values
+}
+
+type tupleState int
+
+const (
+	tupleStateAllNull tupleState = iota
+	tupleStatePartialNull
+	tupleStateNoNull
+)
+
+func tupleNullState(row map[string]interface{}, columns []string) tupleState {
+	if len(columns) == 0 {
+		return tupleStateAllNull
+	}
+
+	nulls := 0
+	for _, column := range columns {
+		if row[column] == nil {
+			nulls++
+		}
+	}
+	switch {
+	case nulls == len(columns):
+		return tupleStateAllNull
+	case nulls > 0:
+		return tupleStatePartialNull
+	default:
+		return tupleStateNoNull
+	}
+}
+
+func setTupleValues(row map[string]interface{}, columns []string, value interface{}) {
+	for _, column := range columns {
+		row[column] = value
+	}
 }
 
 func applyFKRewrite(targetRow map[string]interface{}, targetColumns []string, newID interface{}) error {

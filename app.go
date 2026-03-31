@@ -157,8 +157,7 @@ func (s *MigratorService) ValidateTableMappings(mappings []entity.TableMapping, 
 	if err != nil {
 		return nil, err
 	}
-	targetSchema := s.schemaSvc.DraftToSchemaInfo(draft)
-	return s.mappingSvc.ValidateTableMappings(mappings, originSchema, targetSchema), nil
+	return s.mappingSvc.ValidateTableMappings(mappings, originSchema, draft), nil
 }
 
 func (s *MigratorService) DetectTypeMismatches(mapping entity.TableMapping) []entity.ColumnMapping {
@@ -228,7 +227,7 @@ func (s *MigratorService) PreviewSchemaChanges(draft entity.TargetSchemaDraft) (
 
 // Migration methods
 
-func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping) (*entity.MigrationPlan, error) {
+func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping, draft entity.TargetSchemaDraft) (*entity.MigrationPlan, error) {
 	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
 	if err != nil {
 		return nil, err
@@ -240,7 +239,10 @@ func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping) (*e
 		event.NewWailsEmitter(s.ctx),
 	)
 
-	plan := s.migrationSvc.BuildPlan(mappings, originSchema)
+	plan, err := s.migrationSvc.BuildPlan(s.ctx, mappings, originSchema, draft)
+	if err != nil {
+		return nil, err
+	}
 	return &plan, nil
 }
 
@@ -274,8 +276,15 @@ func (s *MigratorService) ValidateData(mappings []entity.TableMapping, draft ent
 	if originSchema == nil {
 		return nil, errNoSchema()
 	}
-	targetSchema := s.schemaSvc.DraftToSchemaInfo(draft)
-	return s.migrationSvc.ValidateData(s.ctx, mappings, originSchema, targetSchema)
+	targetSchema := s.connSvc.CachedTargetSchema()
+	if targetSchema == nil {
+		var err error
+		targetSchema, err = s.connSvc.GetTargetSchema(s.ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return s.migrationSvc.ValidateData(s.ctx, mappings, originSchema, targetSchema, draft)
 }
 
 func (s *MigratorService) ApplyValidationResolutions(

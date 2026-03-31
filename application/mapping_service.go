@@ -6,6 +6,7 @@ import (
 
 	"db-migrator/domain/entity"
 	"db-migrator/domain/rule"
+	"db-migrator/infrastructure/migration"
 )
 
 type MappingService struct{}
@@ -17,9 +18,10 @@ func NewMappingService() *MappingService {
 func (s *MappingService) ValidateTableMappings(
 	mappings []entity.TableMapping,
 	originSchema *entity.SchemaInfo,
-	targetSchema *entity.SchemaInfo,
+	draft entity.TargetSchemaDraft,
 ) []string {
 	var errors []string
+	targetSchema := NewSchemaService().DraftToSchemaInfo(draft)
 	originTables := tableSet(originSchema)
 	targetTables := tableSet(targetSchema)
 
@@ -59,6 +61,12 @@ func (s *MappingService) ValidateTableMappings(
 						m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn, re))
 				}
 			}
+		}
+	}
+
+	if len(errors) == 0 {
+		if _, err := migration.BuildPlan(mappings, originSchema, draft); err != nil {
+			errors = append(errors, err.Error())
 		}
 	}
 

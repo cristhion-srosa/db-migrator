@@ -26,6 +26,7 @@ type TargetTableDraft struct {
 	LivePrimaryKeyName string                        `json:"livePrimaryKeyName,omitempty"`
 	PrimaryKey         []string                      `json:"primaryKey"`
 	ForeignKeys        []TargetFKDraft               `json:"foreignKeys"`
+	PseudoForeignKeys  []TargetPseudoFKDraft         `json:"pseudoForeignKeys,omitempty"`
 	UniqueConstraints  []TargetUniqueConstraintDraft `json:"uniqueConstraints"`
 	RowCount           int64                         `json:"rowCount,omitempty"`
 }

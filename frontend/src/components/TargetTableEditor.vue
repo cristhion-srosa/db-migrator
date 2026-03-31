@@ -15,9 +15,10 @@ const emit = defineEmits<{
   close: []
   save: [table: entity.TargetTableDraft]
 }>()
-const { t } = useLocale()
 
+const { t } = useLocale()
 const form = ref(cloneTable(props.table))
+const allTables = computed(() => props.allTables || [])
 
 watch(() => props.table, (value) => {
   form.value = cloneTable(value)
@@ -99,12 +100,17 @@ function updateUniqueConstraint(index: number, csvColumns: string) {
 
 function addForeignKey() {
   const foreignKeys = [...(form.value.foreignKeys || [])]
+  const referencedTable = props.allTables.find(table => table.name !== form.value.name)?.name || props.allTables[0]?.name || ''
+  const referencedPK = referencedPrimaryKey(referencedTable)
+  const localColumns = availableColumns.value.length > 0 ? [availableColumns.value[0]] : []
   foreignKeys.push(new entity.TargetFKDraft({
     name: `${form.value.name || 'table'}_fk_${foreignKeys.length + 1}`,
     liveName: '',
-    columnName: availableColumns.value[0] || '',
-    referencedTable: props.allTables.find(table => table.name !== form.value.name)?.name || '',
-    referencedColumn: '',
+    columns: localColumns,
+    columnName: localColumns[0] || '',
+    referencedTable,
+    referencedColumns: referencedPK,
+    referencedColumn: referencedPK[0] || '',
   }))
   form.value = new entity.TargetTableDraft({
     ...form.value,
@@ -119,9 +125,16 @@ function updateForeignKey(index: number, patch: Partial<entity.TargetFKDraft>) {
     ...patch,
   })
 
-  if (patch.referencedTable && !patch.referencedColumn) {
-    const referencedTable = props.allTables.find(table => table.name === patch.referencedTable)
-    next.referencedColumn = referencedTable?.columns?.[0]?.name || ''
+  if (patch.referencedTable) {
+    const referencedPK = referencedPrimaryKey(patch.referencedTable)
+    next.referencedColumns = referencedPK
+    next.referencedColumn = referencedPK[0] || ''
+  }
+  if (patch.columns) {
+    next.columnName = patch.columns[0] || ''
+  }
+  if (patch.referencedColumns) {
+    next.referencedColumn = patch.referencedColumns[0] || ''
   }
 
   foreignKeys[index] = next
@@ -131,13 +144,137 @@ function updateForeignKey(index: number, patch: Partial<entity.TargetFKDraft>) {
   })
 }
 
+function removeForeignKey(index: number) {
+  const foreignKeys = [...(form.value.foreignKeys || [])]
+  foreignKeys.splice(index, 1)
+  form.value = new entity.TargetTableDraft({
+    ...form.value,
+    foreignKeys,
+  })
+}
+
+function addPseudoForeignKey() {
+  const pseudoForeignKeys = [...(form.value.pseudoForeignKeys || [])]
+  const referencedTable = props.allTables.find(table => table.name !== form.value.name)?.name || ''
+  const localColumns = availableColumns.value.length > 0 ? [availableColumns.value[0]] : []
+  pseudoForeignKeys.push(new entity.TargetPseudoFKDraft({
+    name: `${form.value.name || 'table'}_pseudo_fk_${pseudoForeignKeys.length + 1}`,
+    columns: localColumns,
+    referencedTable,
+    onMissingAction: 'keep_old',
+    createRealConstraint: false,
+  }))
+  form.value = new entity.TargetTableDraft({
+    ...form.value,
+    pseudoForeignKeys,
+  })
+}
+
+function updatePseudoForeignKey(index: number, patch: Partial<entity.TargetPseudoFKDraft>) {
+  const pseudoForeignKeys = [...(form.value.pseudoForeignKeys || [])]
+  const next = new entity.TargetPseudoFKDraft({
+    ...pseudoForeignKeys[index],
+    ...patch,
+  })
+
+  if (patch.createRealConstraint) {
+    next.onMissingAction = 'set_null'
+  }
+
+  pseudoForeignKeys[index] = next
+  form.value = new entity.TargetTableDraft({
+    ...form.value,
+    pseudoForeignKeys,
+  })
+}
+
+function removePseudoForeignKey(index: number) {
+  const pseudoForeignKeys = [...(form.value.pseudoForeignKeys || [])]
+  pseudoForeignKeys.splice(index, 1)
+  form.value = new entity.TargetTableDraft({
+    ...form.value,
+    pseudoForeignKeys,
+  })
+}
+
+function updateOrderedColumns<T extends entity.TargetFKDraft | entity.TargetPseudoFKDraft>(
+  item: T,
+  columns: string[],
+  field: 'columns' | 'referencedColumns',
+): T {
+  if (field === 'referencedColumns' && item instanceof entity.TargetFKDraft) {
+    return new entity.TargetFKDraft({
+      ...item,
+      referencedColumns: columns,
+      referencedColumn: columns[0] || '',
+    }) as T
+  }
+  if (item instanceof entity.TargetFKDraft) {
+    return new entity.TargetFKDraft({
+      ...item,
+      columns,
+      columnName: columns[0] || '',
+    }) as T
+  }
+  return new entity.TargetPseudoFKDraft({
+    ...item,
+    columns,
+  }) as T
+}
+
+function setForeignKeyColumns(index: number, field: 'columns' | 'referencedColumns', columns: string[]) {
+  const foreignKeys = [...(form.value.foreignKeys || [])]
+  foreignKeys[index] = updateOrderedColumns(foreignKeys[index], columns, field)
+  form.value = new entity.TargetTableDraft({
+    ...form.value,
+    foreignKeys,
+  })
+}
+
+function setPseudoForeignKeyColumns(index: number, columns: string[]) {
+  const pseudoForeignKeys = [...(form.value.pseudoForeignKeys || [])]
+  pseudoForeignKeys[index] = updateOrderedColumns(pseudoForeignKeys[index], columns, 'columns')
+  form.value = new entity.TargetTableDraft({
+    ...form.value,
+    pseudoForeignKeys,
+  })
+}
+
+function updateTupleEntry(columns: string[], tupleIndex: number, value: string): string[] {
+  const next = [...columns]
+  next[tupleIndex] = value
+  return next.filter(Boolean)
+}
+
+function addTupleEntry(columns: string[], fallback: string): string[] {
+  return [...columns, fallback]
+}
+
+function removeTupleEntry(columns: string[], tupleIndex: number): string[] {
+  const next = [...columns]
+  next.splice(tupleIndex, 1)
+  return next
+}
+
+function moveTupleEntry(columns: string[], tupleIndex: number, direction: -1 | 1): string[] {
+  const next = [...columns]
+  const targetIndex = tupleIndex + direction
+  if (targetIndex < 0 || targetIndex >= next.length) return next
+  const [value] = next.splice(tupleIndex, 1)
+  next.splice(targetIndex, 0, value)
+  return next
+}
+
 function referencedColumns(tableName: string): string[] {
   return props.allTables.find(table => table.name === tableName)?.columns?.map(column => column.name) || []
 }
 
+function referencedPrimaryKey(tableName: string): string[] {
+  return props.allTables.find(table => table.name === tableName)?.primaryKey || []
+}
+
 function save() {
-  const normalized = normalizeBeforeSave(props.table, form.value)
-  emit('save', normalized)
+  emit('save', normalizeBeforeSave(props.table, form.value))
 }
 
 function cloneTable(table: entity.TargetTableDraft) {
@@ -146,6 +283,7 @@ function cloneTable(table: entity.TargetTableDraft) {
     columns: (table.columns || []).map(column => new entity.TargetColumnDraft({ ...column })),
     uniqueConstraints: (table.uniqueConstraints || []).map(constraint => new entity.TargetUniqueConstraintDraft({ ...constraint })),
     foreignKeys: (table.foreignKeys || []).map(fk => new entity.TargetFKDraft({ ...fk })),
+    pseudoForeignKeys: (table.pseudoForeignKeys || []).map(pseudo => new entity.TargetPseudoFKDraft({ ...pseudo })),
     primaryKey: [...(table.primaryKey || [])],
   })
 }
@@ -175,11 +313,24 @@ function normalizeBeforeSave(previous: entity.TargetTableDraft, next: entity.Tar
     ...constraint,
     columns: (constraint.columns || []).map(column => renameMap.get(column) || column),
   }))
-  const foreignKeys = (next.foreignKeys || []).map(fk => new entity.TargetFKDraft({
-    ...fk,
-    columnName: renameMap.get(fk.columnName) || fk.columnName,
-    referencedTable: fk.referencedTable === previous.name ? next.name : fk.referencedTable,
-    referencedColumn: fk.referencedTable === previous.name ? (renameMap.get(fk.referencedColumn) || fk.referencedColumn) : fk.referencedColumn,
+  const foreignKeys = (next.foreignKeys || []).map(fk => {
+    const localColumns = (fk.columns || []).map(column => renameMap.get(column) || column)
+    const referencedColumns = fk.referencedTable === previous.name
+      ? (fk.referencedColumns || []).map(column => renameMap.get(column) || column)
+      : (fk.referencedColumns || [])
+    return new entity.TargetFKDraft({
+      ...fk,
+      columns: localColumns,
+      columnName: localColumns[0] || '',
+      referencedTable: fk.referencedTable === previous.name ? next.name : fk.referencedTable,
+      referencedColumns,
+      referencedColumn: referencedColumns[0] || '',
+    })
+  })
+  const pseudoForeignKeys = (next.pseudoForeignKeys || []).map(pseudo => new entity.TargetPseudoFKDraft({
+    ...pseudo,
+    columns: (pseudo.columns || []).map(column => renameMap.get(column) || column),
+    referencedTable: pseudo.referencedTable === previous.name ? next.name : pseudo.referencedTable,
   }))
 
   return new entity.TargetTableDraft({
@@ -188,6 +339,7 @@ function normalizeBeforeSave(previous: entity.TargetTableDraft, next: entity.Tar
     primaryKey,
     uniqueConstraints,
     foreignKeys,
+    pseudoForeignKeys,
   })
 }
 
@@ -336,17 +488,133 @@ function normalizeBaseType(dataType: string): string {
           <h4>{{ t('targetTableEditor.foreignKeys') }}</h4>
           <button class="btn-inline" @click="addForeignKey">{{ t('targetTableEditor.addFk') }}</button>
         </div>
-        <div v-for="(fk, index) in form.foreignKeys" :key="fk.liveName || fk.name" class="fk-grid">
-          <div class="constraint-name">{{ fk.name }}</div>
-          <select :value="fk.columnName" class="select-input" @change="updateForeignKey(index, { columnName: ($event.target as HTMLSelectElement).value })">
-            <option v-for="column in availableColumns" :key="column" :value="column">{{ column }}</option>
-          </select>
-          <select :value="fk.referencedTable" class="select-input" @change="updateForeignKey(index, { referencedTable: ($event.target as HTMLSelectElement).value, referencedColumn: '' })">
-            <option v-for="table in allTables" :key="table.name" :value="table.name">{{ table.name }}</option>
-          </select>
-          <select :value="fk.referencedColumn" class="select-input" @change="updateForeignKey(index, { referencedColumn: ($event.target as HTMLSelectElement).value })">
-            <option v-for="column in referencedColumns(fk.referencedTable)" :key="column" :value="column">{{ column }}</option>
-          </select>
+        <div v-for="(fk, index) in form.foreignKeys" :key="fk.liveName || fk.name" class="constraint-card">
+          <div class="constraint-card-header">
+            <input
+              :value="fk.name"
+              class="text-input"
+              :placeholder="t('targetTableEditor.constraintName')"
+              @input="updateForeignKey(index, { name: ($event.target as HTMLInputElement).value })"
+            />
+            <button class="btn-link danger" @click="removeForeignKey(index)">{{ t('targetTableEditor.removeConstraint') }}</button>
+          </div>
+
+          <div class="constraint-field">
+            <label>{{ t('targetTableEditor.localColumns') }}</label>
+            <div v-for="(column, tupleIndex) in fk.columns || []" :key="`fk-local-${index}-${tupleIndex}`" class="tuple-row">
+              <select
+                :value="column"
+                class="select-input"
+                @change="setForeignKeyColumns(index, 'columns', updateTupleEntry(fk.columns || [], tupleIndex, ($event.target as HTMLSelectElement).value))"
+              >
+                <option v-for="option in availableColumns" :key="option" :value="option">{{ option }}</option>
+              </select>
+              <div class="tuple-actions">
+                <button class="btn-mini" @click="setForeignKeyColumns(index, 'columns', moveTupleEntry(fk.columns || [], tupleIndex, -1))">↑</button>
+                <button class="btn-mini" @click="setForeignKeyColumns(index, 'columns', moveTupleEntry(fk.columns || [], tupleIndex, 1))">↓</button>
+                <button class="btn-mini danger" @click="setForeignKeyColumns(index, 'columns', removeTupleEntry(fk.columns || [], tupleIndex))">×</button>
+              </div>
+            </div>
+            <button class="btn-inline btn-small" @click="setForeignKeyColumns(index, 'columns', addTupleEntry(fk.columns || [], availableColumns[0] || ''))">{{ t('targetTableEditor.addColumnToTuple') }}</button>
+          </div>
+
+          <div class="constraint-field">
+            <label>{{ t('targetTableEditor.referencedTable') }}</label>
+            <select :value="fk.referencedTable" class="select-input" @change="updateForeignKey(index, { referencedTable: ($event.target as HTMLSelectElement).value })">
+              <option v-for="table in allTables" :key="table.name" :value="table.name">{{ table.name }}</option>
+            </select>
+          </div>
+
+          <div class="constraint-field">
+            <label>{{ t('targetTableEditor.referencedColumns') }}</label>
+            <div v-for="(column, tupleIndex) in fk.referencedColumns || []" :key="`fk-remote-${index}-${tupleIndex}`" class="tuple-row">
+              <select
+                :value="column"
+                class="select-input"
+                @change="setForeignKeyColumns(index, 'referencedColumns', updateTupleEntry(fk.referencedColumns || [], tupleIndex, ($event.target as HTMLSelectElement).value))"
+              >
+                <option v-for="option in referencedColumns(fk.referencedTable)" :key="option" :value="option">{{ option }}</option>
+              </select>
+              <div class="tuple-actions">
+                <button class="btn-mini" @click="setForeignKeyColumns(index, 'referencedColumns', moveTupleEntry(fk.referencedColumns || [], tupleIndex, -1))">↑</button>
+                <button class="btn-mini" @click="setForeignKeyColumns(index, 'referencedColumns', moveTupleEntry(fk.referencedColumns || [], tupleIndex, 1))">↓</button>
+                <button class="btn-mini danger" @click="setForeignKeyColumns(index, 'referencedColumns', removeTupleEntry(fk.referencedColumns || [], tupleIndex))">×</button>
+              </div>
+            </div>
+            <button class="btn-inline btn-small" @click="setForeignKeyColumns(index, 'referencedColumns', addTupleEntry(fk.referencedColumns || [], referencedColumns(fk.referencedTable)[0] || ''))">{{ t('targetTableEditor.addColumnToTuple') }}</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="editor-section">
+        <div class="section-header">
+          <h4>{{ t('targetTableEditor.pseudoForeignKeys') }}</h4>
+          <button class="btn-inline" @click="addPseudoForeignKey">{{ t('targetTableEditor.addPseudoFk') }}</button>
+        </div>
+        <p class="scope-note">{{ t('targetTableEditor.pseudoScopeHint') }}</p>
+        <div v-for="(pseudo, index) in form.pseudoForeignKeys" :key="`${pseudo.name}-${index}`" class="constraint-card">
+          <div class="constraint-card-header">
+            <input
+              :value="pseudo.name"
+              class="text-input"
+              :placeholder="t('targetTableEditor.constraintName')"
+              @input="updatePseudoForeignKey(index, { name: ($event.target as HTMLInputElement).value })"
+            />
+            <button class="btn-link danger" @click="removePseudoForeignKey(index)">{{ t('targetTableEditor.removeConstraint') }}</button>
+          </div>
+
+          <div class="constraint-field">
+            <label>{{ t('targetTableEditor.localColumns') }}</label>
+            <div v-for="(column, tupleIndex) in pseudo.columns || []" :key="`pseudo-local-${index}-${tupleIndex}`" class="tuple-row">
+              <select
+                :value="column"
+                class="select-input"
+                @change="setPseudoForeignKeyColumns(index, updateTupleEntry(pseudo.columns || [], tupleIndex, ($event.target as HTMLSelectElement).value))"
+              >
+                <option v-for="option in availableColumns" :key="option" :value="option">{{ option }}</option>
+              </select>
+              <div class="tuple-actions">
+                <button class="btn-mini" @click="setPseudoForeignKeyColumns(index, moveTupleEntry(pseudo.columns || [], tupleIndex, -1))">↑</button>
+                <button class="btn-mini" @click="setPseudoForeignKeyColumns(index, moveTupleEntry(pseudo.columns || [], tupleIndex, 1))">↓</button>
+                <button class="btn-mini danger" @click="setPseudoForeignKeyColumns(index, removeTupleEntry(pseudo.columns || [], tupleIndex))">×</button>
+              </div>
+            </div>
+            <button class="btn-inline btn-small" @click="setPseudoForeignKeyColumns(index, addTupleEntry(pseudo.columns || [], availableColumns[0] || ''))">{{ t('targetTableEditor.addColumnToTuple') }}</button>
+          </div>
+
+          <div class="constraint-field">
+            <label>{{ t('targetTableEditor.referencedTable') }}</label>
+            <select :value="pseudo.referencedTable" class="select-input" @change="updatePseudoForeignKey(index, { referencedTable: ($event.target as HTMLSelectElement).value })">
+              <option v-for="table in allTables.filter(table => table.name !== form.name)" :key="table.name" :value="table.name">{{ table.name }}</option>
+            </select>
+          </div>
+
+          <div class="constraint-field">
+            <label>{{ t('targetTableEditor.referencedPrimaryKey') }}</label>
+            <div class="read-only-field">{{ referencedPrimaryKey(pseudo.referencedTable).join(', ') || t('targetTableEditor.noPrimaryKey') }}</div>
+          </div>
+
+          <div class="constraint-field">
+            <label>{{ t('targetTableEditor.onMissingAction') }}</label>
+            <select
+              :value="pseudo.onMissingAction"
+              class="select-input"
+              :disabled="!!pseudo.createRealConstraint"
+              @change="updatePseudoForeignKey(index, { onMissingAction: ($event.target as HTMLSelectElement).value })"
+            >
+              <option value="keep_old">{{ t('targetTableEditor.onMissingOptions.keepOld') }}</option>
+              <option value="set_null">{{ t('targetTableEditor.onMissingOptions.setNull') }}</option>
+            </select>
+          </div>
+
+          <label class="toggle-row">
+            <input
+              :checked="!!pseudo.createRealConstraint"
+              type="checkbox"
+              @change="updatePseudoForeignKey(index, { createRealConstraint: ($event.target as HTMLInputElement).checked })"
+            />
+            <span>{{ t('targetTableEditor.createRealConstraint') }}</span>
+          </label>
         </div>
       </div>
 
@@ -399,7 +667,8 @@ function normalizeBaseType(dataType: string): string {
 
 .editor-section label,
 .section-hint,
-.constraint-name {
+.constraint-name,
+.scope-note {
   color: var(--color-text-secondary);
   font-size: 13px;
 }
@@ -410,8 +679,7 @@ function normalizeBaseType(dataType: string): string {
   color: var(--color-text-primary);
 }
 
-.columns-grid,
-.fk-grid {
+.columns-grid {
   display: grid;
   grid-template-columns: 1.2fr 1.1fr 180px 120px 1fr;
   gap: 8px;
@@ -432,6 +700,37 @@ function normalizeBaseType(dataType: string): string {
   align-items: center;
 }
 
+.constraint-card {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-bg-surface-0);
+}
+
+.constraint-card-header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.constraint-field {
+  margin-top: 12px;
+}
+
+.tuple-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: center;
+}
+
+.tuple-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .checkbox-list {
   display: flex;
   flex-wrap: wrap;
@@ -440,21 +739,30 @@ function normalizeBaseType(dataType: string): string {
 }
 
 .checkbox-item,
-.checkbox-cell {
+.checkbox-cell,
+.toggle-row {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
 }
 
+.toggle-row {
+  margin-top: 12px;
+}
+
 .text-input,
-.select-input {
+.select-input,
+.read-only-field {
   width: 100%;
   background: var(--color-bg-input);
   color: var(--color-text-primary);
   border: 1px solid var(--color-border-subtle);
   border-radius: 8px;
   padding: 10px 12px;
+}
+
+.read-only-field {
+  opacity: 0.8;
 }
 
 .column-warning {
@@ -466,7 +774,9 @@ function normalizeBaseType(dataType: string): string {
 .btn-close,
 .btn-inline,
 .btn-secondary,
-.btn-primary {
+.btn-primary,
+.btn-mini,
+.btn-link {
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -480,8 +790,12 @@ function normalizeBaseType(dataType: string): string {
 
 .btn-inline {
   padding: 8px 12px;
-  background: var(--color-bg-surface-0);
+  background: var(--color-bg-surface-1);
   color: var(--color-text-primary);
+}
+
+.btn-small {
+  margin-top: 8px;
 }
 
 .btn-secondary,
@@ -499,10 +813,27 @@ function normalizeBaseType(dataType: string): string {
   color: var(--color-on-accent);
 }
 
+.btn-mini {
+  width: 32px;
+  height: 32px;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
+}
+
+.btn-link {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.danger {
+  color: var(--color-accent-red);
+}
+
 @media (max-width: 860px) {
   .columns-grid,
-  .fk-grid,
-  .constraint-row {
+  .constraint-row,
+  .constraint-card-header,
+  .tuple-row {
     grid-template-columns: 1fr;
   }
 }

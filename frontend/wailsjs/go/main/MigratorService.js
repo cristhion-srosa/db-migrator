@@ -18,8 +18,8 @@ export function AutoMapTables(arg1) {
   return window['go']['main']['MigratorService']['AutoMapTables'](arg1);
 }
 
-export function BuildMigrationPlan(arg1) {
-  return window['go']['main']['MigratorService']['BuildMigrationPlan'](arg1);
+export function BuildMigrationPlan(arg1, arg2) {
+  return window['go']['main']['MigratorService']['BuildMigrationPlan'](arg1, arg2);
 }
 
 export function CancelMigration() {

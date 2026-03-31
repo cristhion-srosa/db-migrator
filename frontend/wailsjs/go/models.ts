@@ -1,5 +1,23 @@
 export namespace entity {
 	
+	export class TupleResolutionRule {
+	    issueId: string;
+	    originColumns?: string[];
+	    targetColumns?: string[];
+	    resolution: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TupleResolutionRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.issueId = source["issueId"];
+	        this.originColumns = source["originColumns"];
+	        this.targetColumns = source["targetColumns"];
+	        this.resolution = source["resolution"];
+	    }
+	}
 	export class TransformRule {
 	    matchType: string;
 	    originValue: string;
@@ -63,6 +81,7 @@ export namespace entity {
 	    columnMappings: ColumnMapping[];
 	    skipNullColumns?: string[];
 	    skipDuplicateErrors?: boolean;
+	    tupleResolutions?: TupleResolutionRule[];
 	
 	    static createFrom(source: any = {}) {
 	        return new TableMapping(source);
@@ -76,6 +95,7 @@ export namespace entity {
 	        this.columnMappings = this.convertValues(source["columnMappings"], ColumnMapping);
 	        this.skipNullColumns = source["skipNullColumns"];
 	        this.skipDuplicateErrors = source["skipDuplicateErrors"];
+	        this.tupleResolutions = this.convertValues(source["tupleResolutions"], TupleResolutionRule);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -124,6 +144,26 @@ export namespace entity {
 	        this.name = source["name"];
 	        this.liveName = source["liveName"];
 	        this.columns = source["columns"];
+	    }
+	}
+	export class TargetPseudoFKDraft {
+	    name: string;
+	    columns: string[];
+	    referencedTable: string;
+	    onMissingAction: string;
+	    createRealConstraint?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetPseudoFKDraft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.columns = source["columns"];
+	        this.referencedTable = source["referencedTable"];
+	        this.onMissingAction = source["onMissingAction"];
+	        this.createRealConstraint = source["createRealConstraint"];
 	    }
 	}
 	export class TargetFKDraft {
@@ -193,6 +233,7 @@ export namespace entity {
 	    livePrimaryKeyName?: string;
 	    primaryKey: string[];
 	    foreignKeys: TargetFKDraft[];
+	    pseudoForeignKeys?: TargetPseudoFKDraft[];
 	    uniqueConstraints: TargetUniqueConstraintDraft[];
 	    rowCount?: number;
 	
@@ -210,6 +251,7 @@ export namespace entity {
 	        this.livePrimaryKeyName = source["livePrimaryKeyName"];
 	        this.primaryKey = source["primaryKey"];
 	        this.foreignKeys = this.convertValues(source["foreignKeys"], TargetFKDraft);
+	        this.pseudoForeignKeys = this.convertValues(source["pseudoForeignKeys"], TargetPseudoFKDraft);
 	        this.uniqueConstraints = this.convertValues(source["uniqueConstraints"], TargetUniqueConstraintDraft);
 	        this.rowCount = source["rowCount"];
 	    }
@@ -391,6 +433,72 @@ export namespace entity {
 	        this.detail = source["detail"];
 	    }
 	}
+	export class PseudoFKOriginLookup {
+	    originTable: string;
+	    localOriginColumns: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PseudoFKOriginLookup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.originTable = source["originTable"];
+	        this.localOriginColumns = source["localOriginColumns"];
+	    }
+	}
+	export class CompiledPseudoFKPlan {
+	    issueId: string;
+	    name: string;
+	    targetTable: string;
+	    localTargetColumns: string[];
+	    localOriginColumns: string[];
+	    referencedTargetTable: string;
+	    referencedTargetPk: string[];
+	    referencedOriginTables?: string[];
+	    referencedOriginLookups?: PseudoFKOriginLookup[];
+	    onMissingAction: string;
+	    createRealConstraint?: boolean;
+	    partialNullResolution?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CompiledPseudoFKPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.issueId = source["issueId"];
+	        this.name = source["name"];
+	        this.targetTable = source["targetTable"];
+	        this.localTargetColumns = source["localTargetColumns"];
+	        this.localOriginColumns = source["localOriginColumns"];
+	        this.referencedTargetTable = source["referencedTargetTable"];
+	        this.referencedTargetPk = source["referencedTargetPk"];
+	        this.referencedOriginTables = source["referencedOriginTables"];
+	        this.referencedOriginLookups = this.convertValues(source["referencedOriginLookups"], PseudoFKOriginLookup);
+	        this.onMissingAction = source["onMissingAction"];
+	        this.createRealConstraint = source["createRealConstraint"];
+	        this.partialNullResolution = source["partialNullResolution"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ConnectionConfig {
 	    host: string;
 	    port: number;
@@ -459,6 +567,7 @@ export namespace entity {
 	    tableMapping: TableMapping;
 	    originRowCount: number;
 	    isLargest: boolean;
+	    pseudoForeignKeys?: CompiledPseudoFKPlan[];
 	
 	    static createFrom(source: any = {}) {
 	        return new MigrationStep(source);
@@ -470,6 +579,7 @@ export namespace entity {
 	        this.tableMapping = this.convertValues(source["tableMapping"], TableMapping);
 	        this.originRowCount = source["originRowCount"];
 	        this.isLargest = source["isLargest"];
+	        this.pseudoForeignKeys = this.convertValues(source["pseudoForeignKeys"], CompiledPseudoFKPlan);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -520,6 +630,7 @@ export namespace entity {
 		    return a;
 		}
 	}
+	
 	
 	export class SchemaWarning {
 	    code: string;
@@ -716,13 +827,20 @@ export namespace entity {
 	
 	
 	
+	
+	
 	export class ValidationIssue {
+	    issueId: string;
 	    originTable: string;
 	    targetTable: string;
-	    originColumn: string;
-	    targetColumn: string;
+	    originColumn?: string;
+	    targetColumn?: string;
+	    originColumns?: string[];
+	    targetColumns?: string[];
 	    issueType: string;
+	    message?: string;
 	    affectedRows: number;
+	    allowedResolutions?: string[];
 	    resolution: string;
 	    defaultValue: string;
 	
@@ -732,12 +850,17 @@ export namespace entity {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.issueId = source["issueId"];
 	        this.originTable = source["originTable"];
 	        this.targetTable = source["targetTable"];
 	        this.originColumn = source["originColumn"];
 	        this.targetColumn = source["targetColumn"];
+	        this.originColumns = source["originColumns"];
+	        this.targetColumns = source["targetColumns"];
 	        this.issueType = source["issueType"];
+	        this.message = source["message"];
 	        this.affectedRows = source["affectedRows"];
+	        this.allowedResolutions = source["allowedResolutions"];
 	        this.resolution = source["resolution"];
 	        this.defaultValue = source["defaultValue"];
 	    }

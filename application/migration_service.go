@@ -12,6 +12,11 @@ import (
 	"db-migrator/infrastructure/migration"
 )
 
+const (
+	pseudoFKValidationBatchSize      = 10000
+	pseudoFKValidationProgressStride = 50000
+)
+
 type MigrationService struct {
 	origin  port.DatabasePort
 	target  port.DatabasePort
@@ -36,10 +41,19 @@ func NewMigrationService(
 }
 
 func (s *MigrationService) BuildPlan(
+	ctx context.Context,
 	mappings []entity.TableMapping,
 	originSchema *entity.SchemaInfo,
-) entity.MigrationPlan {
-	return migration.BuildPlan(mappings, originSchema)
+	draft entity.TargetSchemaDraft,
+) (entity.MigrationPlan, error) {
+	plan, err := migration.BuildPlan(mappings, originSchema, draft)
+	if err != nil {
+		return entity.MigrationPlan{}, err
+	}
+	if err := s.validatePseudoFKAmbiguity(ctx, plan); err != nil {
+		return entity.MigrationPlan{}, err
+	}
+	return plan, nil
 }
 
 func (s *MigrationService) Execute(
@@ -133,10 +147,13 @@ func (s *MigrationService) Execute(
 func (s *MigrationService) ValidateData(
 	ctx context.Context,
 	mappings []entity.TableMapping,
-	originSchema, targetSchema *entity.SchemaInfo,
+	originSchema *entity.SchemaInfo,
+	targetSchema *entity.SchemaInfo,
+	draft entity.TargetSchemaDraft,
 ) (*entity.ValidationResult, error) {
-	targetColumns := buildTargetColumnIndex(targetSchema)
-	targetUCs := buildTargetUCIndex(targetSchema)
+	targetDraftSchema := NewSchemaService().DraftToSchemaInfo(draft)
+	targetColumns := buildTargetColumnIndex(targetDraftSchema)
+	targetUCs := buildTargetUCIndex(targetDraftSchema)
 	var issues []entity.ValidationIssue
 
 	for _, m := range mappings {
@@ -161,14 +178,16 @@ func (s *MigrationService) ValidateData(
 				if count > 0 {
 					s.validationLog("warn", m.OriginTable,
 						fmt.Sprintf("Found %d rows with NULL in %s (target NOT NULL)", count, cm.OriginColumn))
-					issues = append(issues, entity.ValidationIssue{
-						OriginTable:  m.OriginTable,
-						TargetTable:  m.TargetTable,
-						OriginColumn: cm.OriginColumn,
-						TargetColumn: cm.TargetColumn,
-						IssueType:    "null_not_null",
-						AffectedRows: count,
-					})
+					issues = append(issues, newValidationIssue(
+						m.OriginTable,
+						m.TargetTable,
+						[]string{cm.OriginColumn},
+						[]string{cm.TargetColumn},
+						"null_not_null",
+						count,
+						fmt.Sprintf("%d rows with NULL in %s.%s -> %s.%s (target column is NOT NULL)", count, m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn),
+						allowedResolutionsForIssueType("null_not_null"),
+					))
 				}
 			}
 
@@ -183,14 +202,16 @@ func (s *MigrationService) ValidateData(
 				if count > 0 {
 					s.validationLog("warn", m.OriginTable,
 						fmt.Sprintf("Found %d rows with zero date in %s", count, cm.OriginColumn))
-					issues = append(issues, entity.ValidationIssue{
-						OriginTable:  m.OriginTable,
-						TargetTable:  m.TargetTable,
-						OriginColumn: cm.OriginColumn,
-						TargetColumn: cm.TargetColumn,
-						IssueType:    "zero_date",
-						AffectedRows: count,
-					})
+					issues = append(issues, newValidationIssue(
+						m.OriginTable,
+						m.TargetTable,
+						[]string{cm.OriginColumn},
+						[]string{cm.TargetColumn},
+						"zero_date",
+						count,
+						fmt.Sprintf("%d rows with a zero date in %s.%s -> %s.%s", count, m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn),
+						allowedResolutionsForIssueType("zero_date"),
+					))
 				}
 			}
 
@@ -204,14 +225,16 @@ func (s *MigrationService) ValidateData(
 				if count > 0 {
 					s.validationLog("warn", m.OriginTable,
 						fmt.Sprintf("Found %d rows with empty string in %s (numeric target)", count, cm.OriginColumn))
-					issues = append(issues, entity.ValidationIssue{
-						OriginTable:  m.OriginTable,
-						TargetTable:  m.TargetTable,
-						OriginColumn: cm.OriginColumn,
-						TargetColumn: cm.TargetColumn,
-						IssueType:    "empty_numeric",
-						AffectedRows: count,
-					})
+					issues = append(issues, newValidationIssue(
+						m.OriginTable,
+						m.TargetTable,
+						[]string{cm.OriginColumn},
+						[]string{cm.TargetColumn},
+						"empty_numeric",
+						count,
+						fmt.Sprintf("%d rows with an empty string in %s.%s -> %s.%s (numeric target column)", count, m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn),
+						allowedResolutionsForIssueType("empty_numeric"),
+					))
 				}
 			}
 
@@ -224,14 +247,16 @@ func (s *MigrationService) ValidateData(
 				if rowCount > 0 {
 					s.validationLog("warn", m.OriginTable,
 						fmt.Sprintf("Type mismatch on %s without transform rules (%d rows)", cm.OriginColumn, rowCount))
-					issues = append(issues, entity.ValidationIssue{
-						OriginTable:  m.OriginTable,
-						TargetTable:  m.TargetTable,
-						OriginColumn: cm.OriginColumn,
-						TargetColumn: cm.TargetColumn,
-						IssueType:    "type_mismatch",
-						AffectedRows: rowCount,
-					})
+					issues = append(issues, newValidationIssue(
+						m.OriginTable,
+						m.TargetTable,
+						[]string{cm.OriginColumn},
+						[]string{cm.TargetColumn},
+						"type_mismatch",
+						rowCount,
+						fmt.Sprintf("%d rows in %s.%s -> %s.%s have a type mismatch without transform rules", rowCount, m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn),
+						allowedResolutionsForIssueType("type_mismatch"),
+					))
 				}
 			}
 		}
@@ -240,6 +265,12 @@ func (s *MigrationService) ValidateData(
 	// 5. Unique constraint violations for shared targets
 	ucIssues := s.validateUniqueConstraints(ctx, mappings, targetUCs)
 	issues = append(issues, ucIssues...)
+
+	pseudoIssues, err := s.validatePseudoForeignKeys(ctx, mappings, originSchema, targetSchema, draft)
+	if err != nil {
+		return nil, err
+	}
+	issues = append(issues, pseudoIssues...)
 
 	if len(issues) == 0 {
 		s.validationLog("info", "", "Validation complete: no issues found")
@@ -332,14 +363,16 @@ func (s *MigrationService) validateUniqueConstraints(
 						s.validationLog("warn", targetTable,
 							fmt.Sprintf("Found %d duplicate values: %s (unique constraint %s)",
 								count, originLabel, uc.ConstraintName))
-						issues = append(issues, entity.ValidationIssue{
-							OriginTable:  m1.OriginTable + " + " + m2.OriginTable,
-							TargetTable:  targetTable,
-							OriginColumn: joinCols(originCols1) + " / " + joinCols(originCols2),
-							TargetColumn: targetLabel,
-							IssueType:    "unique_violation",
-							AffectedRows: count,
-						})
+						issues = append(issues, newValidationIssue(
+							m1.OriginTable+" + "+m2.OriginTable,
+							targetTable,
+							[]string{joinCols(originCols1) + " / " + joinCols(originCols2)},
+							uc.Columns,
+							"unique_violation",
+							count,
+							fmt.Sprintf("%d duplicate values across %s -> %s (unique constraint %s)", count, originLabel, targetLabel, uc.ConstraintName),
+							allowedResolutionsForIssueType("unique_violation"),
+						))
 					}
 				}
 			}
@@ -347,6 +380,558 @@ func (s *MigrationService) validateUniqueConstraints(
 	}
 
 	return issues
+}
+
+func (s *MigrationService) validatePseudoForeignKeys(
+	ctx context.Context,
+	mappings []entity.TableMapping,
+	originSchema *entity.SchemaInfo,
+	targetSchema *entity.SchemaInfo,
+	draft entity.TargetSchemaDraft,
+) ([]entity.ValidationIssue, error) {
+	if !draftHasPseudoForeignKeys(draft) {
+		return nil, nil
+	}
+
+	plan, err := migration.BuildPlan(mappings, originSchema, draft)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.validatePseudoFKAmbiguity(ctx, plan); err != nil {
+		return nil, err
+	}
+
+	draftByName := make(map[string]entity.TargetTableDraft, len(draft.Tables))
+	for _, table := range draft.Tables {
+		draftByName[table.Name] = table
+	}
+	liveTargetTables := resolveLiveTargetTableNames(draft, targetSchema)
+	originPKs := buildOriginPKIndex(originSchema)
+
+	originTupleCaches := make(map[string]map[string]bool)
+	targetTupleCaches := make(map[string]map[string]bool)
+	for _, step := range plan.Steps {
+		for _, pseudo := range step.PseudoForeignKeys {
+			for _, lookup := range pseudo.OriginLookups() {
+				originTable := lookup.OriginTable
+				if _, ok := originTupleCaches[originTable]; ok {
+					continue
+				}
+				pkColumns := originPKs[originTable]
+				s.validationLog("info", step.TableMapping.TargetTable,
+					fmt.Sprintf("Loading pseudo foreign key reference keys from origin %s for %s...", originTable, pseudo.Name))
+				cache, err := loadTupleTokenSet(ctx, s.origin, originTable, pkColumns, pseudoFKValidationBatchSize)
+				if err != nil {
+					return nil, fmt.Errorf("validate pseudo foreign key %s on %s: load origin keys from %s: %w", pseudo.Name, step.TableMapping.TargetTable, originTable, err)
+				}
+				originTupleCaches[originTable] = cache
+				s.validationLog("info", step.TableMapping.TargetTable,
+					fmt.Sprintf("Loaded %d pseudo foreign key reference keys from origin %s for %s", len(cache), originTable, pseudo.Name))
+			}
+			if _, ok := targetTupleCaches[pseudo.ReferencedTargetTable]; ok {
+				continue
+			}
+			liveTableName, ok := liveTargetTables[pseudo.ReferencedTargetTable]
+			if !ok {
+				targetTupleCaches[pseudo.ReferencedTargetTable] = map[string]bool{}
+				s.validationLog("info", step.TableMapping.TargetTable,
+					fmt.Sprintf("Skipping live target fallback scan for pseudo foreign key %s because %s does not exist yet", pseudo.Name, pseudo.ReferencedTargetTable))
+				continue
+			}
+			s.validationLog("info", step.TableMapping.TargetTable,
+				fmt.Sprintf("Loading live target keys from %s for pseudo foreign key %s...", liveTableName, pseudo.Name))
+			cache, err := loadTupleTokenSet(ctx, s.target, liveTableName, pseudo.ReferencedTargetPK, pseudoFKValidationBatchSize)
+			if err != nil {
+				return nil, fmt.Errorf("validate pseudo foreign key %s on %s: load target keys from %s: %w", pseudo.Name, step.TableMapping.TargetTable, liveTableName, err)
+			}
+			targetTupleCaches[pseudo.ReferencedTargetTable] = cache
+			s.validationLog("info", step.TableMapping.TargetTable,
+				fmt.Sprintf("Loaded %d live target keys from %s for pseudo foreign key %s", len(cache), liveTableName, pseudo.Name))
+		}
+	}
+
+	var issues []entity.ValidationIssue
+	for _, step := range plan.Steps {
+		if len(step.PseudoForeignKeys) == 0 {
+			continue
+		}
+
+		mapping := step.TableMapping
+		pkColumns := originPKs[mapping.OriginTable]
+		columnMappingsByTarget := make(map[string]entity.ColumnMapping, len(mapping.ColumnMappings))
+		fetchColumns := append([]string(nil), pkColumns...)
+		fetchColumnSeen := make(map[string]bool, len(fetchColumns))
+		for _, column := range fetchColumns {
+			fetchColumnSeen[column] = true
+		}
+		for _, columnMapping := range mapping.ColumnMappings {
+			columnMappingsByTarget[columnMapping.TargetColumn] = columnMapping
+		}
+		for _, pseudo := range step.PseudoForeignKeys {
+			for _, originColumn := range pseudo.LocalOriginColumns {
+				if fetchColumnSeen[originColumn] {
+					continue
+				}
+				fetchColumnSeen[originColumn] = true
+				fetchColumns = append(fetchColumns, originColumn)
+			}
+		}
+
+		useKeysetPagination := len(pkColumns) > 0
+		offset := 0
+		var afterCursor []interface{}
+		partialCounts := make(map[string]int64)
+		missingCounts := make(map[string]int64)
+		pseudoNames := make([]string, len(step.PseudoForeignKeys))
+		for index, pseudo := range step.PseudoForeignKeys {
+			pseudoNames[index] = pseudo.Name
+		}
+		s.validationLog("info", mapping.OriginTable,
+			fmt.Sprintf("Scanning %s -> %s for pseudo foreign keys: %s", mapping.OriginTable, mapping.TargetTable, joinCols(pseudoNames)))
+		var scannedRows int64
+		nextProgressLog := int64(pseudoFKValidationProgressStride)
+
+		for {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			req := port.FetchRowsRequest{
+				Columns: fetchColumns,
+				Limit:   pseudoFKValidationBatchSize,
+			}
+			if useKeysetPagination {
+				req.OrderBy = append([]string(nil), pkColumns...)
+				if len(afterCursor) > 0 {
+					req.After = append([]interface{}(nil), afterCursor...)
+				}
+			} else {
+				req.Offset = offset
+			}
+
+			rows, err := s.origin.FetchRows(ctx, mapping.OriginTable, req)
+			if err != nil {
+				return nil, fmt.Errorf("validate pseudo foreign keys for %s -> %s: %w", mapping.OriginTable, mapping.TargetTable, err)
+			}
+			if len(rows) == 0 {
+				break
+			}
+
+			for _, row := range rows {
+				scannedRows++
+				for _, pseudo := range step.PseudoForeignKeys {
+					targetTuple, state, err := pseudoTargetTupleFromRow(row, columnMappingsByTarget, pseudo)
+					if err != nil {
+						return nil, fmt.Errorf("validate pseudo foreign key %s on %s -> %s: %w", pseudo.Name, mapping.OriginTable, mapping.TargetTable, err)
+					}
+					switch state {
+					case pseudoTupleAllNull:
+						continue
+					case pseudoTuplePartialNull:
+						if len(pseudo.LocalTargetColumns) > 1 {
+							partialCounts[pseudo.IssueID]++
+						}
+						continue
+					}
+
+					if originTupleExists(originTupleCaches, row, pseudo) {
+						continue
+					}
+					if tupleTokenExists(targetTupleCaches[pseudo.ReferencedTargetTable], targetTuple) {
+						continue
+					}
+					missingCounts[pseudoMissingReferenceIssueID(pseudo)]++
+				}
+			}
+			for scannedRows >= nextProgressLog {
+				s.validationLog("info", mapping.OriginTable,
+					fmt.Sprintf("Validated %d rows for pseudo foreign keys on %s -> %s", scannedRows, mapping.OriginTable, mapping.TargetTable))
+				nextProgressLog += pseudoFKValidationProgressStride
+			}
+
+			if useKeysetPagination {
+				afterCursor = cursorValuesFromFetchedRow(rows[len(rows)-1], pkColumns)
+			} else {
+				offset += pseudoFKValidationBatchSize
+			}
+		}
+		s.validationLog("info", mapping.OriginTable,
+			fmt.Sprintf("Finished pseudo foreign key scan for %s -> %s (%d rows checked)", mapping.OriginTable, mapping.TargetTable, scannedRows))
+
+		targetTable := draftByName[mapping.TargetTable]
+		for _, pseudo := range step.PseudoForeignKeys {
+			if count := partialCounts[pseudo.IssueID]; count > 0 {
+				issues = append(issues, newValidationIssueWithID(
+					pseudo.IssueID,
+					mapping.OriginTable,
+					mapping.TargetTable,
+					pseudo.LocalOriginColumns,
+					pseudo.LocalTargetColumns,
+					"pseudo_fk_partial_tuple",
+					count,
+					fmt.Sprintf("%d rows in %s -> %s have partial values for pseudo foreign key %s (%s)", count, mapping.OriginTable, mapping.TargetTable, pseudo.Name, joinCols(pseudo.LocalTargetColumns)),
+					allowedPartialTupleResolutions(targetTable, pseudo),
+				))
+			}
+
+			missingIssueID := pseudoMissingReferenceIssueID(pseudo)
+			if count := missingCounts[missingIssueID]; count > 0 {
+				issues = append(issues, newValidationIssueWithID(
+					missingIssueID,
+					mapping.OriginTable,
+					mapping.TargetTable,
+					pseudo.LocalOriginColumns,
+					pseudo.LocalTargetColumns,
+					"pseudo_fk_missing_reference",
+					count,
+					fmt.Sprintf("%d rows in %s -> %s have pseudo foreign key %s tuples not found in migrated sources or existing target rows; runtime will %s", count, mapping.OriginTable, mapping.TargetTable, pseudo.Name, missingActionLabel(pseudo.OnMissingAction)),
+					nil,
+				))
+			}
+		}
+	}
+
+	return issues, nil
+}
+
+func draftHasPseudoForeignKeys(draft entity.TargetSchemaDraft) bool {
+	for _, table := range draft.Tables {
+		if len(table.PseudoForeignKeys) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveLiveTargetTableNames(
+	draft entity.TargetSchemaDraft,
+	targetSchema *entity.SchemaInfo,
+) map[string]string {
+	resolved := make(map[string]string, len(draft.Tables))
+	for _, table := range draft.Tables {
+		if table.LiveName != "" {
+			if _, ok := FindTable(targetSchema, table.LiveName); ok {
+				resolved[table.Name] = table.LiveName
+				continue
+			}
+		}
+		if _, ok := FindTable(targetSchema, table.Name); ok {
+			resolved[table.Name] = table.Name
+		}
+	}
+	return resolved
+}
+
+func allowedPartialTupleResolutions(
+	table entity.TargetTableDraft,
+	pseudo entity.CompiledPseudoFKPlan,
+) []string {
+	allowed := []string{entity.ValidationResolutionSkipRow}
+	allNullable := true
+	for _, columnName := range pseudo.LocalTargetColumns {
+		column, ok := findDraftColumnByName(table, columnName)
+		if !ok || !column.IsNullable {
+			allNullable = false
+			break
+		}
+	}
+	if allNullable {
+		allowed = append(allowed, entity.ValidationResolutionNullTuple)
+	}
+	if !pseudo.CreateRealConstraint {
+		allowed = append(allowed, entity.ValidationResolutionIgnore)
+	}
+	return allowed
+}
+
+type pseudoTupleState int
+
+const (
+	pseudoTupleAllNull pseudoTupleState = iota
+	pseudoTuplePartialNull
+	pseudoTupleFull
+)
+
+func pseudoTargetTupleFromRow(
+	row map[string]interface{},
+	columnMappingsByTarget map[string]entity.ColumnMapping,
+	pseudo entity.CompiledPseudoFKPlan,
+) ([]interface{}, pseudoTupleState, error) {
+	values := make([]interface{}, len(pseudo.LocalTargetColumns))
+	nulls := 0
+	for index, targetColumn := range pseudo.LocalTargetColumns {
+		columnMapping, ok := columnMappingsByTarget[targetColumn]
+		if !ok {
+			return nil, pseudoTupleAllNull, fmt.Errorf("target column %s is not mapped directly", targetColumn)
+		}
+		value := row[columnMapping.OriginColumn]
+		if columnMapping.HasMismatch && len(columnMapping.TransformRules) > 0 {
+			transformed, err := rule.ApplyRules(value, columnMapping.TransformRules, columnMapping.TargetType)
+			if err != nil {
+				return nil, pseudoTupleAllNull, fmt.Errorf("column %s: %w", columnMapping.OriginColumn, err)
+			}
+			value = transformed
+		}
+		if value == nil {
+			nulls++
+		}
+		values[index] = value
+	}
+	switch {
+	case nulls == len(values):
+		return values, pseudoTupleAllNull, nil
+	case nulls > 0:
+		return values, pseudoTuplePartialNull, nil
+	default:
+		return values, pseudoTupleFull, nil
+	}
+}
+
+func originTupleExists(
+	caches map[string]map[string]bool,
+	row map[string]interface{},
+	pseudo entity.CompiledPseudoFKPlan,
+) bool {
+	for _, lookup := range pseudo.OriginLookups() {
+		tuple := tupleInterfaceFromRow(row, lookup.LocalOriginColumns)
+		if tuple == nil {
+			continue
+		}
+		if caches[lookup.OriginTable][migration.FormatPKToken(tuple)] {
+			return true
+		}
+	}
+	return false
+}
+
+func tupleTokenExists(cache map[string]bool, tuple []interface{}) bool {
+	if len(cache) == 0 {
+		return false
+	}
+	value := tupleInterfaceFromValues(tuple)
+	if value == nil {
+		return false
+	}
+	return cache[migration.FormatPKToken(value)]
+}
+
+func tupleInterfaceFromRow(row map[string]interface{}, columns []string) interface{} {
+	if len(columns) == 0 {
+		return nil
+	}
+	if len(columns) == 1 {
+		return row[columns[0]]
+	}
+
+	values := make([]interface{}, len(columns))
+	for index, column := range columns {
+		value, ok := row[column]
+		if !ok || value == nil {
+			return nil
+		}
+		values[index] = value
+	}
+	return values
+}
+
+func tupleInterfaceFromValues(values []interface{}) interface{} {
+	if len(values) == 0 {
+		return nil
+	}
+	if len(values) == 1 {
+		return values[0]
+	}
+	for _, value := range values {
+		if value == nil {
+			return nil
+		}
+	}
+	return append([]interface{}(nil), values...)
+}
+
+func loadTupleTokenSet(
+	ctx context.Context,
+	db port.DatabasePort,
+	tableName string,
+	columns []string,
+	batchSize int,
+) (map[string]bool, error) {
+	if len(columns) == 0 {
+		return map[string]bool{}, nil
+	}
+
+	cache := make(map[string]bool)
+	var afterCursor []interface{}
+	for {
+		req := port.FetchRowsRequest{
+			Columns: append([]string(nil), columns...),
+			OrderBy: append([]string(nil), columns...),
+			Limit:   batchSize,
+		}
+		if len(afterCursor) > 0 {
+			req.After = append([]interface{}(nil), afterCursor...)
+		}
+
+		rows, err := db.FetchRows(ctx, tableName, req)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 {
+			break
+		}
+
+		for _, row := range rows {
+			tuple := tupleInterfaceFromRow(row, columns)
+			if tuple == nil {
+				continue
+			}
+			cache[migration.FormatPKToken(tuple)] = true
+		}
+		afterCursor = cursorValuesFromFetchedRow(rows[len(rows)-1], columns)
+	}
+
+	return cache, nil
+}
+
+func cursorValuesFromFetchedRow(row map[string]interface{}, columns []string) []interface{} {
+	if len(columns) == 0 {
+		return nil
+	}
+	values := make([]interface{}, len(columns))
+	for index, column := range columns {
+		values[index] = row[column]
+	}
+	return values
+}
+
+func buildOriginPKIndex(schema *entity.SchemaInfo) map[string][]string {
+	index := make(map[string][]string)
+	if schema == nil {
+		return index
+	}
+	for _, table := range schema.Tables {
+		if len(table.PrimaryKey) == 0 {
+			continue
+		}
+		index[table.Name] = append([]string(nil), table.PrimaryKey...)
+	}
+	return index
+}
+
+func findDraftColumnByName(table entity.TargetTableDraft, name string) (entity.TargetColumnDraft, bool) {
+	for _, column := range table.Columns {
+		if column.Name == name {
+			return column, true
+		}
+	}
+	return entity.TargetColumnDraft{}, false
+}
+
+func pseudoMissingReferenceIssueID(pseudo entity.CompiledPseudoFKPlan) string {
+	return strings.Replace(pseudo.IssueID, "pseudo_fk_partial_tuple:", "pseudo_fk_missing_reference:", 1)
+}
+
+func missingActionLabel(action string) string {
+	switch action {
+	case entity.PseudoFKOnMissingSetNull:
+		return "set the full tuple to NULL"
+	case entity.PseudoFKOnMissingKeepOld:
+		return "keep the existing tuple values"
+	default:
+		return action
+	}
+}
+
+func newValidationIssue(
+	originTable string,
+	targetTable string,
+	originColumns []string,
+	targetColumns []string,
+	issueType string,
+	affectedRows int64,
+	message string,
+	allowedResolutions []string,
+) entity.ValidationIssue {
+	return newValidationIssueWithID(
+		buildValidationIssueID(issueType, originTable, targetTable, originColumns, targetColumns),
+		originTable,
+		targetTable,
+		originColumns,
+		targetColumns,
+		issueType,
+		affectedRows,
+		message,
+		allowedResolutions,
+	)
+}
+
+func newValidationIssueWithID(
+	issueID string,
+	originTable string,
+	targetTable string,
+	originColumns []string,
+	targetColumns []string,
+	issueType string,
+	affectedRows int64,
+	message string,
+	allowedResolutions []string,
+) entity.ValidationIssue {
+	issue := entity.ValidationIssue{
+		IssueID:            issueID,
+		OriginTable:        originTable,
+		TargetTable:        targetTable,
+		OriginColumns:      append([]string(nil), originColumns...),
+		TargetColumns:      append([]string(nil), targetColumns...),
+		IssueType:          issueType,
+		Message:            message,
+		AffectedRows:       affectedRows,
+		AllowedResolutions: append([]string(nil), allowedResolutions...),
+	}
+	if len(originColumns) > 0 {
+		issue.OriginColumn = originColumns[0]
+	}
+	if len(targetColumns) > 0 {
+		issue.TargetColumn = targetColumns[0]
+	}
+	return issue
+}
+
+func buildValidationIssueID(
+	issueType string,
+	originTable string,
+	targetTable string,
+	originColumns []string,
+	targetColumns []string,
+) string {
+	return strings.Join([]string{
+		issueType,
+		originTable,
+		targetTable,
+		strings.Join(originColumns, "|"),
+		strings.Join(targetColumns, "|"),
+	}, ":")
+}
+
+func allowedResolutionsForIssueType(issueType string) []string {
+	switch issueType {
+	case "null_not_null":
+		return []string{
+			entity.ValidationResolutionSkip,
+			entity.ValidationResolutionDefault,
+			entity.ValidationResolutionIgnore,
+		}
+	case "unique_violation":
+		return []string{
+			entity.ValidationResolutionSkip,
+			entity.ValidationResolutionIgnore,
+		}
+	default:
+		return []string{
+			entity.ValidationResolutionSkip,
+			entity.ValidationResolutionDefault,
+			entity.ValidationResolutionNull,
+			entity.ValidationResolutionIgnore,
+		}
+	}
 }
 
 func joinCols(cols []string) string {
@@ -424,14 +1009,48 @@ func ApplyValidationResolutions(
 		}
 	}
 
+	for i := range mappings {
+		mappings[i].TupleResolutions = filterTupleResolutionsForActiveIssues(mappings[i].TupleResolutions, issues)
+	}
+
+	for _, issue := range issues {
+		if issue.IssueType != "pseudo_fk_partial_tuple" {
+			continue
+		}
+		for i := range mappings {
+			if mappings[i].OriginTable != issue.OriginTable || mappings[i].TargetTable != issue.TargetTable {
+				continue
+			}
+			switch issue.Resolution {
+			case entity.ValidationResolutionSkipRow, entity.ValidationResolutionNullTuple:
+				mappings[i].TupleResolutions = upsertTupleResolution(mappings[i].TupleResolutions, entity.TupleResolutionRule{
+					IssueID:       issue.IssueID,
+					OriginColumns: append([]string(nil), issue.OriginColumns...),
+					TargetColumns: append([]string(nil), issue.TargetColumns...),
+					Resolution:    issue.Resolution,
+				})
+			case "", entity.ValidationResolutionIgnore:
+				mappings[i].TupleResolutions = removeTupleResolution(mappings[i].TupleResolutions, issue.IssueID)
+			}
+		}
+	}
+
 	// Index remaining issues by origin table + column
 	type issueKey struct{ table, column string }
 	issueMap := make(map[issueKey]entity.ValidationIssue)
 	for _, issue := range issues {
-		if issue.Resolution == "" || issue.Resolution == "ignore" || issue.IssueType == "unique_violation" {
+		if issue.Resolution == "" ||
+			issue.Resolution == entity.ValidationResolutionIgnore ||
+			issue.IssueType == "unique_violation" ||
+			issue.IssueType == "pseudo_fk_partial_tuple" ||
+			issue.IssueType == "pseudo_fk_missing_reference" {
 			continue
 		}
-		issueMap[issueKey{issue.OriginTable, issue.OriginColumn}] = issue
+		originColumn := issue.OriginColumn
+		if originColumn == "" && len(issue.OriginColumns) > 0 {
+			originColumn = issue.OriginColumns[0]
+		}
+		issueMap[issueKey{issue.OriginTable, originColumn}] = issue
 	}
 
 	for i := range mappings {
@@ -494,8 +1113,159 @@ func appendUnique(slice []string, val string) []string {
 	return append(slice, val)
 }
 
+func upsertTupleResolution(
+	rules []entity.TupleResolutionRule,
+	next entity.TupleResolutionRule,
+) []entity.TupleResolutionRule {
+	for index := range rules {
+		if rules[index].IssueID == next.IssueID {
+			rules[index] = next
+			return rules
+		}
+	}
+	return append(rules, next)
+}
+
+func removeTupleResolution(rules []entity.TupleResolutionRule, issueID string) []entity.TupleResolutionRule {
+	if issueID == "" || len(rules) == 0 {
+		return rules
+	}
+	filtered := rules[:0]
+	for _, rule := range rules {
+		if rule.IssueID == issueID {
+			continue
+		}
+		filtered = append(filtered, rule)
+	}
+	return filtered
+}
+
+func filterTupleResolutionsForActiveIssues(
+	rules []entity.TupleResolutionRule,
+	issues []entity.ValidationIssue,
+) []entity.TupleResolutionRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	active := make(map[string]bool)
+	for _, issue := range issues {
+		if issue.IssueType != "pseudo_fk_partial_tuple" || issue.IssueID == "" {
+			continue
+		}
+		active[issue.IssueID] = true
+	}
+	filtered := rules[:0]
+	for _, rule := range rules {
+		if active[rule.IssueID] {
+			filtered = append(filtered, rule)
+		}
+	}
+	return filtered
+}
+
 func (s *MigrationService) Cancel() {
 	if s.engine != nil {
 		s.engine.Cancel()
 	}
+}
+
+func (s *MigrationService) validatePseudoFKAmbiguity(
+	ctx context.Context,
+	plan entity.MigrationPlan,
+) error {
+	mappingsByTarget := planMappingsByTargetOrigin(plan)
+
+	seenPairs := make(map[string]bool)
+	for _, step := range plan.Steps {
+		for _, pseudo := range step.PseudoForeignKeys {
+			lookups := pseudo.OriginLookups()
+			if len(lookups) < 2 {
+				continue
+			}
+			referencedMappings := mappingsByTarget[pseudo.ReferencedTargetTable]
+			for i := 0; i < len(lookups); i++ {
+				for j := i + 1; j < len(lookups); j++ {
+					left := lookups[i]
+					right := lookups[j]
+					pairKey := pseudo.Name + ":" + pseudo.ReferencedTargetTable + ":" + left.OriginTable + ":" + right.OriginTable
+					if seenPairs[pairKey] {
+						continue
+					}
+					seenPairs[pairKey] = true
+
+					leftMapping, leftOK := referencedMappings[left.OriginTable]
+					rightMapping, rightOK := referencedMappings[right.OriginTable]
+					if !leftOK || !rightOK {
+						continue
+					}
+					leftColumns, leftOK := originColumnsForTargetColumns(leftMapping, pseudo.ReferencedTargetPK)
+					rightColumns, rightOK := originColumnsForTargetColumns(rightMapping, pseudo.ReferencedTargetPK)
+					if !leftOK || !rightOK || len(leftColumns) == 0 || len(leftColumns) != len(rightColumns) {
+						continue
+					}
+
+					count, err := s.origin.CountDuplicatesAcrossTables(ctx, left.OriginTable, leftColumns, right.OriginTable, rightColumns)
+					if err != nil {
+						return fmt.Errorf(
+							"validate pseudo foreign key %s on %s -> %s for ambiguous origin keys: %w",
+							pseudo.Name,
+							step.TableMapping.OriginTable,
+							step.TableMapping.TargetTable,
+							err,
+						)
+					}
+					if count > 0 {
+						return fmt.Errorf(
+							"pseudo foreign key %s on target table %s is ambiguous: %d duplicate key tuples exist across origin tables %s and %s feeding referenced target %s",
+							pseudo.Name,
+							step.TableMapping.TargetTable,
+							count,
+							left.OriginTable,
+							right.OriginTable,
+							pseudo.ReferencedTargetTable,
+						)
+					}
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func planMappingsByTargetOrigin(plan entity.MigrationPlan) map[string]map[string]entity.TableMapping {
+	index := make(map[string]map[string]entity.TableMapping)
+	for _, step := range plan.Steps {
+		targetMappings := index[step.TableMapping.TargetTable]
+		if targetMappings == nil {
+			targetMappings = make(map[string]entity.TableMapping)
+			index[step.TableMapping.TargetTable] = targetMappings
+		}
+		targetMappings[step.TableMapping.OriginTable] = step.TableMapping
+	}
+	return index
+}
+
+func originColumnsForTargetColumns(mapping entity.TableMapping, targetColumns []string) ([]string, bool) {
+	if len(targetColumns) == 0 {
+		return nil, false
+	}
+
+	originColumns := make([]string, 0, len(targetColumns))
+	for _, targetColumn := range targetColumns {
+		matchCount := 0
+		matchOrigin := ""
+		for _, columnMapping := range mapping.ColumnMappings {
+			if columnMapping.TargetColumn != targetColumn {
+				continue
+			}
+			matchCount++
+			matchOrigin = columnMapping.OriginColumn
+		}
+		if matchCount != 1 {
+			return nil, false
+		}
+		originColumns = append(originColumns, matchOrigin)
+	}
+	return originColumns, true
 }

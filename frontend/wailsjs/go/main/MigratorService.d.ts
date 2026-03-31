@@ -10,7 +10,7 @@ export function AutoMapColumns(arg1:string,arg2:string,arg3:entity.TargetSchemaD
 
 export function AutoMapTables(arg1:entity.TargetSchemaDraft):Promise<Array<entity.TableMapping>>;
 
-export function BuildMigrationPlan(arg1:Array<entity.TableMapping>):Promise<entity.MigrationPlan>;
+export function BuildMigrationPlan(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft):Promise<entity.MigrationPlan>;
 
 export function CancelMigration():Promise<void>;
 

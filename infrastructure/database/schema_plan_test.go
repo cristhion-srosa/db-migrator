@@ -247,3 +247,47 @@ func TestPostgresRenderSchemaPlanRendersCompositeForeignKeys(t *testing.T) {
 		rendered.ForwardSQL[2],
 	)
 }
+
+func TestPostgresRenderSchemaPlanSynthesizesPseudoForeignKeyConstraint(t *testing.T) {
+	adapter := &PostgresAdapter{}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "customers",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "uuid", IsNullable: false, IsPrimaryKey: true},
+				},
+			},
+			{
+				Name: "orders",
+				Columns: []entity.TargetColumnDraft{
+					{Name: "customer_id", DataType: "uuid", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{{
+					Name:                 "orders_customer_pseudo_fk",
+					Columns:              []string{"customer_id"},
+					ReferencedTable:      "customers",
+					OnMissingAction:      entity.PseudoFKOnMissingSetNull,
+					CreateRealConstraint: true,
+				}},
+			},
+		},
+	}
+	plan := entity.SchemaChangePlan{
+		Operations: []entity.SchemaOperation{
+			{Type: "create_table", Table: "customers"},
+			{Type: "create_table", Table: "orders"},
+			{Type: "add_foreign_key", Table: "orders", ConstraintName: "orders_customer_pseudo_fk"},
+		},
+	}
+
+	rendered, err := adapter.RenderSchemaPlan(&entity.SchemaInfo{}, draft, plan)
+	require.NoError(t, err)
+	require.Len(t, rendered.ForwardSQL, 3)
+	assert.Equal(
+		t,
+		`ALTER TABLE "orders" ADD CONSTRAINT "orders_customer_pseudo_fk" FOREIGN KEY ("customer_id") REFERENCES "customers" ("id")`,
+		rendered.ForwardSQL[2],
+	)
+}
