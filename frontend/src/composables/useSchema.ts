@@ -18,6 +18,10 @@ const draftTargetSchema = ref<TargetSchemaDraft | null>(null)
 const targetColumnTypeOptions = ref<ColumnTypeOption[]>([])
 
 export function useSchema() {
+  function setOriginSchema(schema: SchemaInfo | null) {
+    originSchema.value = schema
+  }
+
   function setLiveTargetSchema(schema: SchemaInfo | null) {
     liveTargetSchema.value = schema
   }
@@ -77,7 +81,6 @@ export function useSchema() {
           referencedColumn,
         })
       })
-
       return new entity.TargetTableDraft({
         ...table,
         foreignKeys,
@@ -113,17 +116,26 @@ export function useSchema() {
     })
   }
 
+  function reset() {
+    originSchema.value = null
+    liveTargetSchema.value = null
+    draftTargetSchema.value = null
+    targetColumnTypeOptions.value = []
+  }
+
   return {
     originSchema,
     liveTargetSchema,
     draftTargetSchema,
     targetColumnTypeOptions,
+    setOriginSchema,
     setLiveTargetSchema,
     setDraftTargetSchema,
     setTargetColumnTypeOptions,
     upsertDraftTable,
     replaceDraftTable,
     addDraftColumn,
+    reset,
   }
 }
 
@@ -143,7 +155,6 @@ function normalizeTable(previousTable: TargetTableDraft, nextTable: TargetTableD
     ...fk,
     referencedTable: fk.referencedTable === previousTable.name ? nextName : fk.referencedTable,
   }))
-
   return syncPrimaryKeyFlags(new entity.TargetTableDraft({
     ...nextTable,
     name: nextName,

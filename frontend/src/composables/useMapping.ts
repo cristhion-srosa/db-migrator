@@ -8,6 +8,10 @@ export type TableMapping = entity.TableMapping
 const tableMappings = ref<TableMapping[]>([])
 
 export function useMapping() {
+  function setMappings(mappings: TableMapping[]) {
+    tableMappings.value = mappings.map(mapping => new entity.TableMapping(mapping))
+  }
+
   function addTableMapping(mapping: TableMapping) {
     tableMappings.value = [mapping, ...tableMappings.value]
   }
@@ -58,6 +62,7 @@ export function useMapping() {
 
   return {
     tableMappings,
+    setMappings,
     addTableMapping,
     removeTableMapping,
     updateTableMapping,

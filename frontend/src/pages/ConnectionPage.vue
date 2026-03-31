@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import ConnectionForm from '../components/ConnectionForm.vue'
-import { useConnection } from '../composables/useConnection'
+import { computed } from 'vue'
+import { configMatches, useConnection } from '../composables/useConnection'
 import { useLocale } from '../composables/useLocale'
 import { useSchema } from '../composables/useSchema'
+import { usePlanExchange } from '../composables/usePlanExchange'
 import { ConnectOrigin, ConnectTarget, GetOriginSchema, GetTargetColumnTypeOptions, GetTargetSchema, GetTargetSchemaDraft } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
 
 const {
+  originConfig,
+  targetConfig,
+  setOriginConfig,
+  setTargetConfig,
   originConnected, targetConnected,
   originStatus, targetStatus,
   originError, targetError,
@@ -17,22 +23,45 @@ const {
   originSchema,
   liveTargetSchema,
   draftTargetSchema,
+  setOriginSchema,
   setLiveTargetSchema,
   setDraftTargetSchema,
   setTargetColumnTypeOptions,
 } = useSchema()
+const {
+  importedPlanActive,
+  reconnectRequired,
+  importedOriginSnapshot,
+  importedTargetSnapshot,
+} = usePlanExchange()
 const { t, formatNumber } = useLocale()
 
 const emit = defineEmits<{
   next: []
 }>()
 
+const originEnvironmentChanged = computed(() =>
+  reconnectRequired.value
+  && importedOriginSnapshot.value !== null
+  && !configMatches(originConfig.value, importedOriginSnapshot.value)
+)
+
+const targetEnvironmentChanged = computed(() =>
+  reconnectRequired.value
+  && importedTargetSnapshot.value !== null
+  && !configMatches(targetConfig.value, importedTargetSnapshot.value)
+)
+
+const environmentChanged = computed(() =>
+  originEnvironmentChanged.value || targetEnvironmentChanged.value
+)
+
 async function connectOrigin(cfg: entity.ConnectionConfig) {
   originLoading.value = true
   originStatus.value = 'connecting'
   originError.value = ''
   originConnected.value = false
-  originSchema.value = null
+  setOriginSchema(null)
   try {
     await ConnectOrigin(cfg)
   } catch (e: any) {
@@ -47,12 +76,12 @@ async function connectOrigin(cfg: entity.ConnectionConfig) {
 
   try {
     const schema = await GetOriginSchema()
-    originSchema.value = schema
+    setOriginSchema(schema)
     originStatus.value = 'ready'
     originConnected.value = true
   } catch (e: any) {
     originError.value = t('connectionPage.schemaFetchFailed', { error: e.toString() })
-    originSchema.value = null
+    setOriginSchema(null)
     originStatus.value = 'idle'
     originConnected.value = false
   } finally {
@@ -66,7 +95,9 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
   targetError.value = ''
   targetConnected.value = false
   setLiveTargetSchema(null)
-  setDraftTargetSchema(null)
+  if (!(importedPlanActive.value && reconnectRequired.value && draftTargetSchema.value)) {
+    setDraftTargetSchema(null)
+  }
   setTargetColumnTypeOptions([])
   try {
     await ConnectTarget(cfg)
@@ -87,7 +118,9 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
       GetTargetColumnTypeOptions(),
     ])
     setLiveTargetSchema(schema)
-    setDraftTargetSchema(draftSchema)
+    if (!(importedPlanActive.value && reconnectRequired.value && draftTargetSchema.value)) {
+      setDraftTargetSchema(draftSchema)
+    }
     setTargetColumnTypeOptions(columnTypeOptions || [])
     targetStatus.value = 'ready'
     targetConnected.value = true
@@ -109,6 +142,13 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
     <h2>{{ t('connectionPage.title') }}</h2>
     <p class="subtitle">{{ t('connectionPage.subtitle') }}</p>
 
+    <div v-if="importedPlanActive && reconnectRequired" class="import-banner">
+      {{ t('connectionPage.importedBanner') }}
+    </div>
+    <div v-if="environmentChanged" class="warning-banner">
+      {{ t('connectionPage.environmentChangedWarning') }}
+    </div>
+
     <div class="connections">
       <ConnectionForm
         :label="t('connectionPage.originDatabase')"
@@ -116,6 +156,8 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
         :connected="originConnected"
         :error="originError"
         :loading="originLoading"
+        :config="originConfig"
+        @update:config="setOriginConfig"
         @connect="connectOrigin"
       />
       <ConnectionForm
@@ -124,6 +166,8 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
         :connected="targetConnected"
         :error="targetError"
         :loading="targetLoading"
+        :config="targetConfig"
+        @update:config="setTargetConfig"
         @connect="connectTarget"
       />
     </div>
@@ -169,6 +213,26 @@ h2 {
   gap: 24px;
 }
 
+.import-banner,
+.warning-banner {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+
+.import-banner {
+  background: rgba(137, 180, 250, 0.14);
+  border: 1px solid rgba(137, 180, 250, 0.28);
+  color: var(--color-accent-blue);
+}
+
+.warning-banner {
+  background: rgba(249, 226, 175, 0.12);
+  border: 1px solid rgba(249, 226, 175, 0.28);
+  color: var(--color-accent-yellow);
+}
+
 .schema-info {
   color: var(--color-accent-green);
   font-size: 14px;
@@ -190,5 +254,11 @@ h2 {
 
 .btn-next:hover {
   background: var(--color-accent-blue-hover);
+}
+
+@media (max-width: 860px) {
+  .connections {
+    flex-direction: column;
+  }
 }
 </style>

@@ -86,7 +86,8 @@ db-migrator/
 - [X] Add unity tests
 - [ ] Performance optimizations
 - [ ] Support multiple origins at the same time
-- [ ] Export/import migration config
+- [X] Export/import migration config
+- [ ] Autosave progress during each step
 - [ ] Release `.app` and `.exe` versioning
 - [ ] Add a changelog
 - [ ] Add more configuration options

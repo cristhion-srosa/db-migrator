@@ -70,8 +70,20 @@ export function GetTargetSchemaDraft() {
   return window['go']['main']['MigratorService']['GetTargetSchemaDraft']();
 }
 
+export function OpenPlanFileDialog() {
+  return window['go']['main']['MigratorService']['OpenPlanFileDialog']();
+}
+
 export function PreviewSchemaChanges(arg1) {
   return window['go']['main']['MigratorService']['PreviewSchemaChanges'](arg1);
+}
+
+export function ReadTextFile(arg1) {
+  return window['go']['main']['MigratorService']['ReadTextFile'](arg1);
+}
+
+export function SavePlanFileDialog(arg1) {
+  return window['go']['main']['MigratorService']['SavePlanFileDialog'](arg1);
 }
 
 export function SuggestTransformRules(arg1, arg2) {
@@ -84,4 +96,8 @@ export function ValidateData(arg1, arg2) {
 
 export function ValidateTableMappings(arg1, arg2) {
   return window['go']['main']['MigratorService']['ValidateTableMappings'](arg1, arg2);
+}
+
+export function WriteTextFile(arg1, arg2) {
+  return window['go']['main']['MigratorService']['WriteTextFile'](arg1, arg2);
 }

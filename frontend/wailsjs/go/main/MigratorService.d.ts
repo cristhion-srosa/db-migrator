@@ -36,10 +36,18 @@ export function GetTargetSchema():Promise<entity.SchemaInfo>;
 
 export function GetTargetSchemaDraft():Promise<entity.TargetSchemaDraft>;
 
+export function OpenPlanFileDialog():Promise<string>;
+
 export function PreviewSchemaChanges(arg1:entity.TargetSchemaDraft):Promise<entity.SchemaChangePlan>;
+
+export function ReadTextFile(arg1:string):Promise<string>;
+
+export function SavePlanFileDialog(arg1:string):Promise<string>;
 
 export function SuggestTransformRules(arg1:string,arg2:string):Promise<Array<entity.TransformRule>>;
 
 export function ValidateData(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft):Promise<entity.ValidationResult>;
 
 export function ValidateTableMappings(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft):Promise<Array<string>>;
+
+export function WriteTextFile(arg1:string,arg2:string):Promise<void>;

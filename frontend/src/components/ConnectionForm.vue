@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useLocale } from '../composables/useLocale'
-import type { ConnectionStatus } from '../composables/useConnection'
+import {
+  defaultPortForDriver,
+  normalizeConnectionConfig,
+  type ConnectionStatus,
+} from '../composables/useConnection'
 import { entity } from '../../wailsjs/go/models'
 
 const props = defineProps<{
@@ -10,10 +14,12 @@ const props = defineProps<{
   connected: boolean
   error: string
   loading: boolean
+  config: entity.ConnectionConfig
 }>()
 
 const emit = defineEmits<{
   connect: [config: entity.ConnectionConfig]
+  'update:config': [config: entity.ConnectionConfig]
 }>()
 const { t } = useLocale()
 
@@ -43,25 +49,29 @@ const buttonLabel = computed(() => {
   }
 })
 
-const config = ref(new entity.ConnectionConfig({
-  host: 'localhost',
-  port: 3306,
-  user: '',
-  password: '',
-  database: '',
-  driver: 'mysql',
-}))
+function updateConfig(patch: Partial<entity.ConnectionConfig>) {
+  emit('update:config', new entity.ConnectionConfig({
+    ...normalizeConnectionConfig(props.config),
+    ...patch,
+  }))
+}
 
-function onDriverChange() {
-  if (config.value.driver === 'mysql') {
-    config.value.port = 3306
-  } else {
-    config.value.port = 5432
-  }
+function onDriverChange(event: Event) {
+  const nextDriver = (event.target as HTMLSelectElement).value
+  const previousDriver = props.config.driver || 'mysql'
+  const previousDefaultPort = defaultPortForDriver(previousDriver)
+  const nextPort = props.config.port === previousDefaultPort
+    ? defaultPortForDriver(nextDriver)
+    : props.config.port
+
+  updateConfig({
+    driver: nextDriver,
+    port: nextPort,
+  })
 }
 
 function onSubmit() {
-  emit('connect', new entity.ConnectionConfig(config.value))
+  emit('connect', new entity.ConnectionConfig(props.config))
 }
 </script>
 
@@ -81,7 +91,7 @@ function onSubmit() {
 
     <div class="form-group">
       <label>{{ t('connectionForm.driver') }}</label>
-      <select v-model="config.driver" @change="onDriverChange">
+      <select :value="config.driver" @change="onDriverChange">
         <option value="mysql">MySQL</option>
         <option value="postgres">PostgreSQL</option>
       </select>
@@ -89,27 +99,50 @@ function onSubmit() {
 
     <div class="form-group">
       <label>{{ t('connectionForm.host') }}</label>
-      <input v-model="config.host" type="text" placeholder="localhost" />
+      <input
+        :value="config.host"
+        type="text"
+        placeholder="localhost"
+        @input="updateConfig({ host: ($event.target as HTMLInputElement).value })"
+      />
     </div>
 
     <div class="form-group">
       <label>{{ t('connectionForm.port') }}</label>
-      <input v-model.number="config.port" type="number" />
+      <input
+        :value="config.port"
+        type="number"
+        @input="updateConfig({ port: Number(($event.target as HTMLInputElement).value || 0) })"
+      />
     </div>
 
     <div class="form-group">
       <label>{{ t('connectionForm.user') }}</label>
-      <input v-model="config.user" type="text" placeholder="root" />
+      <input
+        :value="config.user"
+        type="text"
+        placeholder="root"
+        @input="updateConfig({ user: ($event.target as HTMLInputElement).value })"
+      />
     </div>
 
     <div class="form-group">
       <label>{{ t('connectionForm.password') }}</label>
-      <input v-model="config.password" type="password" />
+      <input
+        :value="config.password"
+        type="password"
+        @input="updateConfig({ password: ($event.target as HTMLInputElement).value })"
+      />
     </div>
 
     <div class="form-group">
       <label>{{ t('connectionForm.database') }}</label>
-      <input v-model="config.database" type="text" placeholder="mydb" />
+      <input
+        :value="config.database"
+        type="text"
+        placeholder="mydb"
+        @input="updateConfig({ database: ($event.target as HTMLInputElement).value })"
+      />
     </div>
 
     <div v-if="error" class="error-message">{{ error }}</div>

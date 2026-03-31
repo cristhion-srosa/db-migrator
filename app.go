@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"os"
+	"runtime"
 
 	"db-migrator/application"
 	"db-migrator/domain/entity"
 	"db-migrator/infrastructure/event"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 type MigratorService struct {
@@ -30,6 +33,52 @@ func (s *MigratorService) Startup(ctx context.Context) {
 
 func (s *MigratorService) Shutdown(ctx context.Context) {
 	s.connSvc.DisconnectAll()
+}
+
+// File helpers
+
+func (s *MigratorService) OpenPlanFileDialog() (string, error) {
+	return wailsruntime.OpenFileDialog(s.ctx, wailsruntime.OpenDialogOptions{
+		Title:   "Open migration plan",
+		Filters: planDialogFilters(),
+	})
+}
+
+func (s *MigratorService) SavePlanFileDialog(defaultFilename string) (string, error) {
+	return wailsruntime.SaveFileDialog(s.ctx, wailsruntime.SaveDialogOptions{
+		Title:                "Export migration plan",
+		DefaultFilename:      defaultFilename,
+		CanCreateDirectories: true,
+		Filters:              planDialogFilters(),
+	})
+}
+
+func planDialogFilters() []wailsruntime.FileFilter {
+	if runtime.GOOS == "darwin" {
+		// Wails maps macOS filters through UTType filename extensions. A double
+		// extension like "dbmplan.json" yields nil and crashes Cocoa. We keep the
+		// app-level filename/parse validation and skip native filters on Darwin.
+		return nil
+	}
+
+	return []wailsruntime.FileFilter{
+		{
+			DisplayName: "DB Migrator plan",
+			Pattern:     "*.dbmplan.json",
+		},
+	}
+}
+
+func (s *MigratorService) ReadTextFile(path string) (string, error) {
+	bytes, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return string(bytes), nil
+}
+
+func (s *MigratorService) WriteTextFile(path, contents string) error {
+	return os.WriteFile(path, []byte(contents), 0o644)
 }
 
 // Connection methods
