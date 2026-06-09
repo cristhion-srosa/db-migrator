@@ -4,6 +4,7 @@ import { entity } from '../../wailsjs/go/models'
 export type ColumnInfo = entity.ColumnInfo
 export type FKInfo = entity.FKInfo
 export type TableInfo = entity.TableInfo
+export type TriggerInfo = entity.TriggerInfo
 export type SchemaInfo = entity.SchemaInfo
 export type TargetSchemaDraft = entity.TargetSchemaDraft
 export type TargetTableDraft = entity.TargetTableDraft
@@ -123,6 +124,23 @@ export function useSchema() {
     })
   }
 
+  function removeDraftTable(tableName: string) {
+    if (!draftTargetSchema.value) return
+
+    const tables = (draftTargetSchema.value.tables || [])
+      .filter(table => table.name !== tableName)
+      .map(table => new entity.TargetTableDraft({
+        ...table,
+        foreignKeys: (table.foreignKeys || []).filter(fk => fk.referencedTable !== tableName),
+        pseudoForeignKeys: (table.pseudoForeignKeys || []).filter(pseudo => pseudo.referencedTable !== tableName),
+      }))
+
+    draftTargetSchema.value = new entity.TargetSchemaDraft({
+      ...draftTargetSchema.value,
+      tables,
+    })
+  }
+
   function reset() {
     originSchema.value = null
     liveTargetSchema.value = null
@@ -142,6 +160,7 @@ export function useSchema() {
     upsertDraftTable,
     replaceDraftTable,
     addDraftColumn,
+    removeDraftTable,
     reset,
   }
 }

@@ -8,7 +8,7 @@ import { useMapping } from '../composables/useMapping'
 import { AutoCreateMissingSameNameTables, AutoMapColumns, AutoMapTables, CloneOriginTableDraft } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
 
-const { originSchema, draftTargetSchema, targetColumnTypeOptions, setDraftTargetSchema, replaceDraftTable } = useSchema()
+const { originSchema, draftTargetSchema, targetColumnTypeOptions, setDraftTargetSchema, replaceDraftTable, removeDraftTable } = useSchema()
 const { tableMappings, addTableMapping, removeTableMapping, renameTargetTable, renameTargetColumn } = useMapping()
 const { t } = useLocale()
 
@@ -125,6 +125,29 @@ function closeEditor() {
   editingTargetTable.value = ''
 }
 
+function onRemoveMapping(id: string) {
+  const mapping = tableMappings.value.find(item => item.id === id)
+  if (!mapping) {
+    removeTableMapping(id)
+    return
+  }
+
+  const targetTable = draftTargetSchema.value?.tables?.find(table => table.name === mapping.targetTable) || null
+  const stillMapped = tableMappings.value.some(item => item.id !== id && item.targetTable === mapping.targetTable)
+
+  removeTableMapping(id)
+
+  if (!targetTable || stillMapped || targetTable.liveName || !targetTable.originName) {
+    return
+  }
+
+  removeDraftTable(mapping.targetTable)
+
+  if (editingTargetTable.value === mapping.targetTable) {
+    closeEditor()
+  }
+}
+
 function saveEditedTable(updatedTable: entity.TargetTableDraft) {
   const previous = draftTargetSchema.value?.tables?.find(table => table.name === editingTargetTable.value)
   if (!previous) {
@@ -182,7 +205,7 @@ function buildColumnRenameMap(previous: entity.TargetTableDraft, next: entity.Ta
       :target-tables="draftTargetSchema?.tables || []"
       :mappings="tableMappings"
       @add="onAddMapping"
-      @remove="removeTableMapping"
+      @remove="onRemoveMapping"
       @create-target="onCreateTarget"
       @edit="openEditor"
     />
