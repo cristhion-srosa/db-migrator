@@ -1,5 +1,9 @@
 import { computed, ref } from 'vue'
 import {
+  OpenPlanFileDialog,
+  ReadTextFile,
+  SavePlanFileDialog,
+  WriteTextFile,
   AutoCreateMissingSameNameTables,
   AutoMapColumns,
   AutoMapTables,
@@ -19,8 +23,10 @@ import {
   ValidateData,
   ValidateTableMappings,
 } from '../../../wailsjs/go/main/MigratorService'
+import { EventsOn } from '../../../wailsjs/runtime/runtime'
 import { entity } from '../../../wailsjs/go/models'
-import type { ConnectionSlot, Notice, RunState, StepID } from './types'
+import type { ConnectionSlot, Notice, RunState, StepID, RuntimeLog, RuntimeProgress } from './types'
+import { buildPlanFile, parsePlanFile } from './planFile'
 
 const steps: StepID[] = ['connect', 'tables', 'columns', 'validation', 'transforms', 'triggers', 'migrate']
 
@@ -38,6 +44,8 @@ const migrationPlan = ref<entity.MigrationPlan | null>(null)
 const schemaPlan = ref<entity.SchemaChangePlan | null>(null)
 const runState = ref<RunState>('idle')
 const busy = ref(false)
+const logs = ref<RuntimeLog[]>([])
+const progress = ref<RuntimeProgress | null>(null)
 const validationRun = ref(false)
 const transformsReviewed = ref(false)
 const config = ref(new entity.MigrationConfig({
@@ -80,6 +88,23 @@ function targetTableByName(name: string) {
 
 function setNotice(kind: Notice['kind'], message: string) {
   notice.value = { kind, message }
+}
+
+function subscribeRuntimeEvents() {
+  const offLog = EventsOn('migration:log', (entry: RuntimeLog) => {
+    logs.value = [entry, ...logs.value].slice(0, 500)
+  })
+  const offProgress = EventsOn('migration:progress', (entry: RuntimeProgress) => {
+    progress.value = entry
+  })
+  const offValidation = EventsOn('validation:progress', (entry: RuntimeProgress) => {
+    progress.value = entry
+  })
+  return () => {
+    offLog()
+    offProgress()
+    offValidation()
+  }
 }
 
 function useWorkbench() {
@@ -168,6 +193,37 @@ function useWorkbench() {
     }
   }
 
+  async function exportPlan() {
+    const path = await SavePlanFileDialog('db-migration.dbmplan.json')
+    if (!path) return
+    const targetPath = path.endsWith('.dbmplan.json') ? path : `${path}.dbmplan.json`
+    await WriteTextFile(targetPath, JSON.stringify(buildPlanFile({
+      origin: origin.value.config,
+      target: target.value.config,
+      draftTargetSchema: draft.value,
+      tableMappings: mappings.value,
+      triggerMigrations: triggers.value,
+      config: config.value,
+    }), null, 2))
+    setNotice('success', 'Plan exported.')
+  }
+
+  async function importPlan() {
+    const path = await OpenPlanFileDialog()
+    if (!path) return
+    const imported = parsePlanFile(await ReadTextFile(path))
+    origin.value.config = new entity.ConnectionConfig({ ...origin.value.config, ...imported.origin, password: '' })
+    target.value.config = new entity.ConnectionConfig({ ...target.value.config, ...imported.target, password: '' })
+    draft.value = imported.draftTargetSchema
+    mappings.value = imported.tableMappings
+    triggers.value = imported.triggerMigrations
+    config.value = imported.config
+    validationRun.value = false
+    transformsReviewed.value = false
+    currentStep.value = 'connect'
+    setNotice('info', 'Plan imported. Re-enter passwords and reconnect.')
+  }
+
   async function autoMapTables() {
     if (!draft.value) return
     busy.value = true
@@ -218,6 +274,8 @@ function useWorkbench() {
     if (!draft.value) return
     busy.value = true
     validationIssues.value = []
+    progress.value = null
+    const unsubscribe = subscribeRuntimeEvents()
     try {
       const result = await ValidateData(mappings.value, draft.value, new entity.ValidationOptions({ disabledSteps: [] }))
       validationIssues.value = result.issues || []
@@ -226,6 +284,7 @@ function useWorkbench() {
     } catch (error) {
       setNotice('error', readableError(error))
     } finally {
+      unsubscribe()
       busy.value = false
     }
   }
@@ -281,12 +340,17 @@ function useWorkbench() {
   async function runMigration() {
     if (!migrationPlan.value || !schemaPlan.value) return
     runState.value = 'running'
+    logs.value = []
+    progress.value = null
+    const unsubscribe = subscribeRuntimeEvents()
     try {
       await ExecuteMigration(migrationPlan.value, schemaPlan.value, config.value)
       runState.value = 'done'
     } catch (error) {
       runState.value = 'error'
       setNotice('error', readableError(error))
+    } finally {
+      unsubscribe()
     }
   }
 
@@ -303,6 +367,8 @@ function useWorkbench() {
     target,
     draft,
     typeOptions,
+    logs,
+    progress,
     mappings,
     validationIssues,
     triggers,
@@ -327,6 +393,8 @@ function useWorkbench() {
     next,
     back,
     connect,
+    exportPlan,
+    importPlan,
     autoMapTables,
     createSameNameTargets,
     createTargetFromOrigin,

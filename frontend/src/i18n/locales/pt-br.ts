@@ -18,6 +18,8 @@ export default {
     back: 'Voltar',
     running: 'Executando',
     cancel: 'Cancelar',
+    importPlan: 'Importar plano',
+    exportPlan: 'Exportar plano',
   },
   fields: { host: 'Host', port: 'Porta', user: 'Usuário', password: 'Senha', database: 'Banco' },
   metrics: {
@@ -72,6 +74,7 @@ export default {
     run: 'Executar migração',
   },
   runState: { idle: 'Ocioso', running: 'Executando', done: 'Concluído', error: 'Erro' },
+  logs: { title: 'Log de execução' },
   settings: {
     language: 'Idioma',
     theme: 'Tema',

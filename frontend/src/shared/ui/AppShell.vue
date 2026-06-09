@@ -12,6 +12,8 @@ defineProps<{
 const emit = defineEmits<{
   select: [step: StepID]
   settings: []
+  importPlan: []
+  exportPlan: []
 }>()
 
 const { t } = useLocale()
@@ -49,6 +51,10 @@ const { t } = useLocale()
     </aside>
 
     <main class="workspace">
+      <div class="top-actions">
+        <button type="button" @click="emit('importPlan')">{{ t('actions.importPlan') }}</button>
+        <button type="button" @click="emit('exportPlan')">{{ t('actions.exportPlan') }}</button>
+      </div>
       <div v-if="notice" class="notice" :class="notice.kind" role="status">
         {{ notice.message }}
       </div>

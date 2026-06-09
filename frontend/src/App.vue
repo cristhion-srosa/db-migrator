@@ -23,6 +23,8 @@ const workbench = useWorkbench()
     :notice="workbench.notice.value"
     @select="workbench.go"
     @settings="settingsOpen = true"
+    @import-plan="workbench.importPlan"
+    @export-plan="workbench.exportPlan"
   >
     <ConnectionDesk
       v-if="workbench.currentStep.value === 'connect'"
@@ -51,6 +53,8 @@ const workbench = useWorkbench()
       v-else-if="workbench.currentStep.value === 'validation'"
       :issues="workbench.validationIssues.value"
       :busy="workbench.busy.value"
+      :logs="workbench.logs.value"
+      :progress="workbench.progress.value"
       @run="workbench.validate"
       @back="workbench.back"
       @next="workbench.next"
@@ -80,6 +84,8 @@ const workbench = useWorkbench()
       :schema-plan="workbench.schemaPlan.value"
       :run-state="workbench.runState.value"
       :ready="workbench.readyForMigration.value"
+      :logs="workbench.logs.value"
+      :progress="workbench.progress.value"
       @build="workbench.buildPlan"
       @run="workbench.runMigration"
       @cancel="workbench.cancelMigration"

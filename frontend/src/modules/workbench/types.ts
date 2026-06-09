@@ -15,3 +15,18 @@ export interface Notice {
   kind: 'info' | 'success' | 'warning' | 'error'
   message: string
 }
+
+export interface RuntimeLog {
+  timestamp: string
+  level: string
+  table?: string
+  stepId?: string
+  message: string
+}
+
+export interface RuntimeProgress {
+  table?: string
+  current?: number
+  total?: number
+  phase?: string
+}

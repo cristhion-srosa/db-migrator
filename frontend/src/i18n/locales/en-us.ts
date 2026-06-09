@@ -18,6 +18,8 @@ export default {
     back: 'Back',
     running: 'Running',
     cancel: 'Cancel',
+    importPlan: 'Import plan',
+    exportPlan: 'Export plan',
   },
   fields: { host: 'Host', port: 'Port', user: 'User', password: 'Password', database: 'Database' },
   metrics: {
@@ -72,6 +74,7 @@ export default {
     run: 'Run migration',
   },
   runState: { idle: 'Idle', running: 'Running', done: 'Done', error: 'Error' },
+  logs: { title: 'Runtime log' },
   settings: {
     language: 'Language',
     theme: 'Theme',

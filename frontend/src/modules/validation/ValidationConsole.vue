@@ -3,10 +3,13 @@ import PageHeader from '../../shared/ui/PageHeader.vue'
 import MetricStrip from '../../shared/ui/MetricStrip.vue'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { entity } from '../../../wailsjs/go/models'
+import type { RuntimeLog, RuntimeProgress } from '../workbench/types'
 
 defineProps<{
   issues: entity.ValidationIssue[]
   busy: boolean
+  logs: RuntimeLog[]
+  progress: RuntimeProgress | null
 }>()
 
 const emit = defineEmits<{ run: []; next: []; back: [] }>()
@@ -23,12 +26,23 @@ const { t, formatNumber } = useLocale()
     ]" />
 
     <article class="console-panel validation-ledger">
+      <div v-if="progress" class="progress-line">
+        {{ progress.phase || progress.table || 'validation' }} · {{ formatNumber(progress.current || 0) }} / {{ formatNumber(progress.total || 0) }}
+      </div>
       <div v-if="issues.length === 0" class="empty-state">{{ t('validation.empty') }}</div>
       <div v-for="issue in issues" :key="issue.issueId" class="issue-row" :class="{ blocking: issue.blocking }">
         <span class="issue-type">{{ issue.issueType }}</span>
         <strong>{{ issue.originTable }} → {{ issue.targetTable }}</strong>
         <p>{{ issue.message }}</p>
         <small>{{ formatNumber(issue.affectedRows) }} {{ t('metrics.rows') }}</small>
+      </div>
+    </article>
+
+    <article v-if="logs.length" class="console-panel log-console">
+      <h2>{{ t('logs.title') }}</h2>
+      <div v-for="log in logs" :key="`${log.timestamp}-${log.message}`" class="log-row" :class="log.level">
+        <span>{{ log.level }}</span>
+        <p>{{ log.message }}</p>
       </div>
     </article>
 

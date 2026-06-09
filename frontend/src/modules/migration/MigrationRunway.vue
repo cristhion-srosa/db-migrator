@@ -4,12 +4,15 @@ import MetricStrip from '../../shared/ui/MetricStrip.vue'
 import { useLocale } from '../../shared/i18n/useLocale'
 import { entity } from '../../../wailsjs/go/models'
 import type { RunState } from '../workbench/types'
+import type { RuntimeLog, RuntimeProgress } from '../workbench/types'
 
 defineProps<{
   plan: entity.MigrationPlan | null
   schemaPlan: entity.SchemaChangePlan | null
   runState: RunState
   ready: boolean
+  logs: RuntimeLog[]
+  progress: RuntimeProgress | null
 }>()
 
 const emit = defineEmits<{ build: []; run: []; cancel: []; back: [] }>()
@@ -26,12 +29,23 @@ const { t, formatNumber } = useLocale()
     ]" />
 
     <article class="runway">
+      <div v-if="progress" class="progress-line">
+        {{ progress.phase || progress.table || 'migration' }} · {{ formatNumber(progress.current || 0) }} / {{ formatNumber(progress.total || 0) }}
+      </div>
       <div v-for="step in plan?.steps || []" :key="step.order" class="run-step">
         <span>#{{ step.order }}</span>
         <strong>{{ step.tableMapping.originTable }} → {{ step.tableMapping.targetTable }}</strong>
         <small>{{ formatNumber(step.originRowCount) }} {{ t('metrics.rows') }}</small>
       </div>
       <div v-if="!plan" class="empty-state">{{ t('migration.empty') }}</div>
+    </article>
+
+    <article v-if="logs.length" class="console-panel log-console">
+      <h2>{{ t('logs.title') }}</h2>
+      <div v-for="log in logs" :key="`${log.timestamp}-${log.message}`" class="log-row" :class="log.level">
+        <span>{{ log.level }}</span>
+        <p>{{ log.message }}</p>
+      </div>
     </article>
 
     <footer class="screen-actions">

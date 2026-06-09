@@ -206,6 +206,19 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   min-width: 0;
   padding: 34px;
 }
+.top-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.top-actions button {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
 .notice {
   margin-bottom: 18px;
   padding: 12px 14px;
@@ -383,6 +396,33 @@ small { color: var(--muted); }
   border: 1px dashed var(--line);
   color: var(--muted);
   text-align: center;
+}
+.progress-line {
+  margin-bottom: 12px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.log-console {
+  max-height: 300px;
+  overflow: auto;
+}
+.log-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.log-row span {
+  color: var(--accent);
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.log-row p {
+  margin: 0;
+  color: var(--muted);
 }
 .drawer-mask {
   position: fixed;
