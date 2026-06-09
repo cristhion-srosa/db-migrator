@@ -5,6 +5,8 @@ import ConnectionPage from './pages/ConnectionPage.vue'
 import TableMappingPage from './pages/TableMappingPage.vue'
 import ColumnMappingPage from './pages/ColumnMappingPage.vue'
 import TransformRulesPage from './pages/TransformRulesPage.vue'
+import ValidationPage from './pages/ValidationPage.vue'
+import TriggerReviewPage from './pages/TriggerReviewPage.vue'
 import MigrationPage from './pages/MigrationPage.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import { useMigration } from './composables/useMigration'
@@ -16,6 +18,8 @@ import {
 import { useLocale } from './composables/useLocale'
 import { useSchema } from './composables/useSchema'
 import { useMapping } from './composables/useMapping'
+import { useValidation } from './composables/useValidation'
+import { useTriggers } from './composables/useTriggers'
 import { usePlanExchange } from './composables/usePlanExchange'
 import {
   DetectTypeMismatches,
@@ -46,6 +50,8 @@ const { config, setConfig, resetConfig } = useConfig()
 const connection = useConnection()
 const schema = useSchema()
 const mapping = useMapping()
+const validation = useValidation()
+const triggers = useTriggers()
 const {
   reconnectRequired,
   importedStepHint,
@@ -61,7 +67,9 @@ const stepNames = computed(() => [
   t('app.steps.connect'),
   t('app.steps.tables'),
   t('app.steps.columns'),
-  t('app.steps.review'),
+  t('app.steps.validation'),
+  t('app.steps.transforms'),
+  t('app.steps.triggers'),
   t('app.steps.migrate'),
 ])
 
@@ -82,7 +90,7 @@ watch(
 )
 
 function next() {
-  currentStep.value = Math.min(currentStep.value + 1, 5)
+  currentStep.value = Math.min(currentStep.value + 1, 7)
 }
 
 function back() {
@@ -122,6 +130,7 @@ async function exportPlan() {
       target: connection.targetConfig.value,
       draftTargetSchema: schema.draftTargetSchema.value,
       tableMappings: mapping.tableMappings.value,
+      triggerMigrations: triggers.triggerMigrations.value,
       config: config.value,
       lastStep: computeExportableStep(),
     })
@@ -172,6 +181,7 @@ async function replaceSessionWithImportedPlan(plan: ParsedMigrationPlanFile) {
   setConfig(plan.config)
   schema.setDraftTargetSchema(plan.draftTargetSchema)
   mapping.setMappings(plan.tableMappings)
+  triggers.setTriggerMigrations(plan.triggerMigrations)
   currentStep.value = 1
 
   markImportedSession({
@@ -202,6 +212,8 @@ function clearSessionState(options: {
   migration.reset()
   mapping.clearMappings()
   schema.reset()
+  validation.resetValidation()
+  triggers.resetTriggers()
 
   if (options.resetConnections) {
     connection.resetAll()
@@ -244,7 +256,7 @@ async function resumeImportedPlan() {
 }
 
 async function computeImportedResumeStep(stepHint: number): Promise<number> {
-  const cappedHint = Math.max(1, Math.min(stepHint, 4))
+  const cappedHint = Math.max(1, Math.min(stepHint, 6))
   if (cappedHint < 2) return 1
   if (!schema.draftTargetSchema.value) return 1
 
@@ -288,7 +300,7 @@ async function computeImportedResumeStep(stepHint: number): Promise<number> {
     return 3
   }
 
-  return 4
+  return cappedHint
 }
 
 async function refreshMappingsFromLiveSchemas(): Promise<entity.TableMapping[]> {
@@ -348,8 +360,14 @@ function computeExportableStep(): number {
   if (step >= 3 && currentStep.value >= 4) {
     step = 4
   }
+  if (step >= 4 && currentStep.value >= 5) {
+    step = 5
+  }
+  if (step >= 5 && currentStep.value >= 6) {
+    step = 6
+  }
 
-  return Math.min(step, 4)
+  return Math.min(step, 6)
 }
 
 function hasMeaningfulProgress(): boolean {
@@ -360,6 +378,7 @@ function hasMeaningfulProgress(): boolean {
     || connection.targetConnected.value
     || !!schema.draftTargetSchema.value
     || mapping.tableMappings.value.length > 0
+    || triggers.triggerMigrations.value.length > 0
     || !isDefaultMigrationConfig(config.value)
     || migration.migrationStatus.value !== 'idle'
 }
@@ -448,8 +467,10 @@ function formatError(error: unknown): string {
       />
       <TableMappingPage v-else-if="currentStep === 2" @next="next" @back="back" />
       <ColumnMappingPage v-else-if="currentStep === 3" @next="next" @back="back" />
-      <TransformRulesPage v-else-if="currentStep === 4" @next="next" @back="back" />
-      <MigrationPage v-else-if="currentStep === 5" @back="back" @exit="exit" />
+      <ValidationPage v-else-if="currentStep === 4" @next="next" @back="back" />
+      <TransformRulesPage v-else-if="currentStep === 5" @next="next" @back="back" />
+      <TriggerReviewPage v-else-if="currentStep === 6" @next="next" @back="back" />
+      <MigrationPage v-else-if="currentStep === 7" @back="back" @exit="exit" />
     </main>
   </div>
 </template>

@@ -29,7 +29,7 @@ export function usePlanExchange() {
     importedTargetSnapshot.value = options.targetSnapshot
       ? new entity.ConnectionConfig(options.targetSnapshot)
       : null
-    importedStepHint.value = Math.max(1, Math.min(Math.trunc(options.stepHint || 1), 4))
+    importedStepHint.value = Math.max(1, Math.min(Math.trunc(options.stepHint || 1), 6))
   }
 
   function completeImportedReconnect() {

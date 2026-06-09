@@ -20,6 +20,7 @@ export interface MigrationPlanFile {
   target: SerializedConnectionConfig
   draftTargetSchema?: entity.TargetSchemaDraft
   tableMappings?: entity.TableMapping[]
+  triggerMigrations?: entity.TriggerMigration[]
   config: MigrationConfig
   lastStep: number
 }
@@ -30,6 +31,7 @@ export interface ParsedMigrationPlanFile {
   target: ConnectionConfig
   draftTargetSchema: entity.TargetSchemaDraft | null
   tableMappings: entity.TableMapping[]
+  triggerMigrations: entity.TriggerMigration[]
   config: MigrationConfig
   lastStep: number
 }
@@ -42,6 +44,7 @@ export function buildPlanFile(options: {
   target: ConnectionConfig
   draftTargetSchema: entity.TargetSchemaDraft | null
   tableMappings: entity.TableMapping[]
+  triggerMigrations: entity.TriggerMigration[]
   config: MigrationConfig
   lastStep: number
 }): MigrationPlanFile {
@@ -58,6 +61,9 @@ export function buildPlanFile(options: {
   }
   if (options.tableMappings.length > 0) {
     payload.tableMappings = normalizeTableMappings(options.tableMappings)
+  }
+  if (options.triggerMigrations.length > 0) {
+    payload.triggerMigrations = normalizeTriggerMigrations(options.triggerMigrations)
   }
 
   return payload
@@ -95,6 +101,7 @@ export function parsePlanFile(contents: string): ParsedMigrationPlanFile {
     target: normalizeConnectionConfig(raw.target as Partial<ConnectionConfig>),
     draftTargetSchema: parseDraft(raw.draftTargetSchema),
     tableMappings: parseTableMappings(raw.tableMappings),
+    triggerMigrations: parseTriggerMigrations(raw.triggerMigrations),
     config: parseConfig(raw.config),
     lastStep: clampStep(raw.lastStep),
   }
@@ -121,6 +128,11 @@ function parseDraft(value: unknown): entity.TargetSchemaDraft | null {
 function parseTableMappings(value: unknown): entity.TableMapping[] {
   if (!Array.isArray(value)) return []
   return normalizeTableMappings(value.map(mapping => new entity.TableMapping(mapping)))
+}
+
+function parseTriggerMigrations(value: unknown): entity.TriggerMigration[] {
+  if (!Array.isArray(value)) return []
+  return normalizeTriggerMigrations(value.map(trigger => new entity.TriggerMigration(trigger)))
 }
 
 function parseConfig(value: unknown): MigrationConfig {
@@ -165,10 +177,18 @@ function normalizeTableMappings(mappings: entity.TableMapping[]): entity.TableMa
   })
 }
 
+function normalizeTriggerMigrations(triggers: entity.TriggerMigration[]): entity.TriggerMigration[] {
+  return triggers.map(trigger => new entity.TriggerMigration({
+    ...trigger,
+    events: [...(trigger.events || [])],
+    sql: trigger.sql || trigger.sourceSQL || '',
+  }))
+}
+
 function clampStep(value: unknown): number {
   const numeric = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(numeric)) return 1
-  return Math.max(1, Math.min(Math.trunc(numeric), 4))
+  return Math.max(1, Math.min(Math.trunc(numeric), 6))
 }
 
 function parseVersionMajor(version: string): number | null {
