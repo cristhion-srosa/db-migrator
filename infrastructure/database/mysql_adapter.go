@@ -207,6 +207,11 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 		}
 	}
 
+	triggers, err := loadMySQLTriggers(ctx, a.execer(), a.dbName)
+	if err != nil {
+		return nil, err
+	}
+
 	tables := make([]entity.TableInfo, 0, len(tableOrder))
 	for _, name := range tableOrder {
 		tables = append(tables, *tableMap[name])
@@ -218,9 +223,56 @@ func (a *MySQLAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo
 	}
 
 	return &entity.SchemaInfo{
-		Tables: tables,
-		Enums:  enums,
+		Tables:   tables,
+		Enums:    enums,
+		Triggers: triggers,
 	}, nil
+}
+
+func loadMySQLTriggers(ctx context.Context, queryer dbExecer, dbName string) ([]entity.TriggerInfo, error) {
+	rows, err := queryer.QueryContext(ctx,
+		`SELECT TRIGGER_NAME, EVENT_OBJECT_TABLE, ACTION_TIMING, EVENT_MANIPULATION, ACTION_STATEMENT, DEFINER, ACTION_ORDER
+		 FROM information_schema.TRIGGERS
+		 WHERE TRIGGER_SCHEMA = ?
+		 ORDER BY EVENT_OBJECT_TABLE, ACTION_TIMING, EVENT_MANIPULATION, ACTION_ORDER, TRIGGER_NAME`,
+		dbName,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed mysql trigger catalog query INFORMATION_SCHEMA.TRIGGERS for schema %q: %w", dbName, err)
+	}
+	defer rows.Close()
+
+	triggers := make([]entity.TriggerInfo, 0)
+	for rows.Next() {
+		var row mysqlTriggerCatalogRow
+		var actionOrder sql.NullInt64
+		if err := rows.Scan(
+			&row.Name,
+			&row.Table,
+			&row.Timing,
+			&row.Event,
+			&row.Statement,
+			&row.Definer,
+			&actionOrder,
+		); err != nil {
+			return nil, fmt.Errorf("scan mysql trigger catalog row: %w", err)
+		}
+		if actionOrder.Valid {
+			value := int(actionOrder.Int64)
+			row.ActionOrder = &value
+		}
+
+		trigger, err := normalizeMySQLTrigger(row)
+		if err != nil {
+			return nil, fmt.Errorf("normalize mysql trigger %s on %s: %w", row.Name, row.Table, err)
+		}
+		triggers = append(triggers, trigger)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate mysql trigger catalog rows: %w", err)
+	}
+
+	return triggers, nil
 }
 
 func (a *MySQLAdapter) FetchRows(ctx context.Context, table string, req port.FetchRowsRequest) ([]map[string]interface{}, error) {

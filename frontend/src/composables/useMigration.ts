@@ -19,6 +19,7 @@ export interface RuntimeLogEntry {
   level: string
   table: string
   row: number
+  stepId?: string
   message: string
   data: string
 }

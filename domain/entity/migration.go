@@ -3,7 +3,8 @@ package entity
 import "time"
 
 type MigrationPlan struct {
-	Steps []MigrationStep `json:"steps"`
+	Steps    []MigrationStep    `json:"steps"`
+	Triggers []TriggerMigration `json:"triggers,omitempty"`
 }
 
 type MigrationStep struct {
@@ -66,6 +67,7 @@ type LogEntry struct {
 	Level     string    `json:"level"` // "info", "warn", "error"
 	Table     string    `json:"table"`
 	Row       int64     `json:"row,omitempty"`
+	StepID    string    `json:"stepId,omitempty"`
 	Message   string    `json:"message"`
 	Data      string    `json:"data,omitempty"`
 }

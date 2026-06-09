@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { configMatches, useConnection } from '../composables/useConnection'
 import { useLocale } from '../composables/useLocale'
 import { useSchema } from '../composables/useSchema'
+import { useTriggers } from '../composables/useTriggers'
 import { usePlanExchange } from '../composables/usePlanExchange'
 import { ConnectOrigin, ConnectTarget, GetOriginSchema, GetTargetColumnTypeOptions, GetTargetSchema, GetTargetSchemaDraft } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
@@ -28,6 +29,11 @@ const {
   setDraftTargetSchema,
   setTargetColumnTypeOptions,
 } = useSchema()
+const {
+  triggerMigrations,
+  syncFromOriginSchema,
+  resetTriggers,
+} = useTriggers()
 const {
   importedPlanActive,
   reconnectRequired,
@@ -57,11 +63,15 @@ const environmentChanged = computed(() =>
 )
 
 async function connectOrigin(cfg: entity.ConnectionConfig) {
+  const preserveTriggerState = importedPlanActive.value && reconnectRequired.value && triggerMigrations.value.length > 0
   originLoading.value = true
   originStatus.value = 'connecting'
   originError.value = ''
   originConnected.value = false
   setOriginSchema(null)
+  if (!preserveTriggerState) {
+    resetTriggers()
+  }
   try {
     await ConnectOrigin(cfg)
   } catch (e: any) {
@@ -77,11 +87,15 @@ async function connectOrigin(cfg: entity.ConnectionConfig) {
   try {
     const schema = await GetOriginSchema()
     setOriginSchema(schema)
+    syncFromOriginSchema(schema?.triggers, preserveTriggerState)
     originStatus.value = 'ready'
     originConnected.value = true
   } catch (e: any) {
     originError.value = t('connectionPage.schemaFetchFailed', { error: e.toString() })
     setOriginSchema(null)
+    if (!preserveTriggerState) {
+      resetTriggers()
+    }
     originStatus.value = 'idle'
     originConnected.value = false
   } finally {
@@ -181,7 +195,6 @@ async function connectTarget(cfg: entity.ConnectionConfig) {
     <div class="schema-info" v-if="targetConnected && draftTargetSchema">
       <span>{{ t('connectionPage.draftTargetReady', { count: formatNumber(draftTargetSchema.tables?.length || 0) }) }}</span>
     </div>
-
     <button
       v-if="originConnected && targetConnected"
       @click="emit('next')"

@@ -7,12 +7,14 @@ import { useMapping } from '../composables/useMapping'
 import { useSchema } from '../composables/useSchema'
 import { useMigration } from '../composables/useMigration'
 import { useConfig } from '../composables/useConfig'
+import { useTriggers } from '../composables/useTriggers'
 import { BuildMigrationPlan, ExecuteMigration, CancelMigration, PreviewSchemaChanges, ValidateTableMappings } from '../../wailsjs/go/main/MigratorService'
 import { entity } from '../../wailsjs/go/models'
 
 const { tableMappings } = useMapping()
 const { draftTargetSchema } = useSchema()
 const { config } = useConfig()
+const { triggerMigrations } = useTriggers()
 const { migrationPlan, progress, logs, migrationStatus, addLog, clearLogs, subscribeRuntimeEvents, disposeRuntimeEvents } = useMigration()
 const { t, formatNumber } = useLocale()
 
@@ -43,7 +45,7 @@ async function buildPlan() {
     schemaPlan.value = await PreviewSchemaChanges(draft)
     schemaApproved.value = (schemaPlan.value.operations?.length || 0) === 0 && !schemaPlan.value.blocked
 
-    const plan = await BuildMigrationPlan(tableMappings.value, draft)
+    const plan = await BuildMigrationPlan(tableMappings.value, draft, triggerMigrations.value)
     migrationPlan.value = plan
   } catch (e: any) {
     buildError.value = e.toString()
@@ -134,6 +136,19 @@ onUnmounted(() => {
           <span class="step-tables">{{ step.tableMapping.originTable }} → {{ step.tableMapping.targetTable }}</span>
           <span class="step-rows">{{ t('migrationPage.rows', { count: formatNumber(step.originRowCount) }) }}</span>
           <span v-if="step.isLargest" class="largest-badge">{{ t('migrationPage.keepsIds') }}</span>
+        </div>
+      </div>
+
+      <div v-if="migrationPlan.triggers?.length" class="plan-summary">
+        <h3>{{ t('migrationPage.triggerPlanTitle') }}</h3>
+        <div
+          v-for="trigger in migrationPlan.triggers"
+          :key="`${trigger.originTable}-${trigger.name}`"
+          class="plan-step"
+        >
+          <span class="step-order">TRG</span>
+          <span class="step-tables">{{ trigger.originTable }} → {{ trigger.targetTable || trigger.originTable }}</span>
+          <span class="step-rows">{{ trigger.name }}</span>
         </div>
       </div>
 

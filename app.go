@@ -227,8 +227,16 @@ func (s *MigratorService) PreviewSchemaChanges(draft entity.TargetSchemaDraft) (
 
 // Migration methods
 
-func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping, draft entity.TargetSchemaDraft) (*entity.MigrationPlan, error) {
+func (s *MigratorService) BuildMigrationPlan(
+	mappings []entity.TableMapping,
+	draft entity.TargetSchemaDraft,
+	triggers []entity.TriggerMigration,
+) (*entity.MigrationPlan, error) {
 	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +247,7 @@ func (s *MigratorService) BuildMigrationPlan(mappings []entity.TableMapping, dra
 		event.NewWailsEmitter(s.ctx),
 	)
 
-	plan, err := s.migrationSvc.BuildPlan(s.ctx, mappings, originSchema, draft)
+	plan, err := s.migrationSvc.BuildPlan(s.ctx, mappings, originSchema, targetSchema, draft, triggers)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +278,11 @@ func (s *MigratorService) CancelMigration() {
 	}
 }
 
-func (s *MigratorService) ValidateData(mappings []entity.TableMapping, draft entity.TargetSchemaDraft) (*entity.ValidationResult, error) {
+func (s *MigratorService) ValidateData(
+	mappings []entity.TableMapping,
+	draft entity.TargetSchemaDraft,
+	options entity.ValidationOptions,
+) (*entity.ValidationResult, error) {
 	s.ensureMigrationService()
 	originSchema := s.connSvc.CachedOriginSchema()
 	if originSchema == nil {
@@ -284,7 +296,33 @@ func (s *MigratorService) ValidateData(mappings []entity.TableMapping, draft ent
 			return nil, err
 		}
 	}
-	return s.migrationSvc.ValidateData(s.ctx, mappings, originSchema, targetSchema, draft)
+	return s.migrationSvc.ValidateData(s.ctx, mappings, originSchema, targetSchema, draft, options)
+}
+
+func (s *MigratorService) ReviewTriggers(
+	triggers []entity.TriggerMigration,
+	mappings []entity.TableMapping,
+	draft entity.TargetSchemaDraft,
+) (*entity.TriggerReviewResult, error) {
+	originSchema, err := s.connSvc.GetOriginSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetSchema, err := s.connSvc.GetTargetSchema(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	service := application.NewMigrationService(
+		s.connSvc.OriginDB(),
+		s.connSvc.TargetDB(),
+		event.NewWailsEmitter(s.ctx),
+	)
+	result, err := service.ReviewTriggers(s.ctx, triggers, mappings, originSchema, targetSchema, draft)
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 func (s *MigratorService) ApplyValidationResolutions(

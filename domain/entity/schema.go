@@ -1,13 +1,29 @@
 package entity
 
 type SchemaInfo struct {
-	Tables []TableInfo `json:"tables"`
-	Enums  []EnumInfo  `json:"enums"`
+	Tables   []TableInfo   `json:"tables"`
+	Enums    []EnumInfo    `json:"enums"`
+	Triggers []TriggerInfo `json:"triggers"`
 }
 
 type EnumInfo struct {
 	Name   string   `json:"name"`
 	Labels []string `json:"labels"`
+}
+
+type TriggerInfo struct {
+	Name                  string   `json:"name"`
+	Table                 string   `json:"table"`
+	Timing                string   `json:"timing"`
+	Events                []string `json:"events"`
+	Level                 string   `json:"level"`
+	EnabledMode           string   `json:"enabledMode,omitempty"`
+	DefinitionSQL         string   `json:"definitionSQL"`
+	FunctionDefinitionSQL string   `json:"functionDefinitionSQL,omitempty"`
+	FunctionSchema        string   `json:"functionSchema,omitempty"`
+	FunctionName          string   `json:"functionName,omitempty"`
+	Definer               string   `json:"definer,omitempty"`
+	ActionOrder           *int     `json:"actionOrder,omitempty"`
 }
 
 type TableInfo struct {

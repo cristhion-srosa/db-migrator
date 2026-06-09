@@ -272,6 +272,11 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 		}
 	}
 
+	triggers, err := loadPostgresTriggers(ctx, a.execer())
+	if err != nil {
+		return nil, err
+	}
+
 	tables := make([]entity.TableInfo, 0, len(tableOrder))
 	for _, name := range tableOrder {
 		tables = append(tables, *tableMap[name])
@@ -283,9 +288,81 @@ func (a *PostgresAdapter) IntrospectSchema(ctx context.Context) (*entity.SchemaI
 	}
 
 	return &entity.SchemaInfo{
-		Tables: tables,
-		Enums:  enums,
+		Tables:   tables,
+		Enums:    enums,
+		Triggers: triggers,
 	}, nil
+}
+
+func loadPostgresTriggers(ctx context.Context, queryer dbExecer) ([]entity.TriggerInfo, error) {
+	rows, err := queryer.QueryContext(ctx,
+		`SELECT
+			tg.tgname,
+			cls.relname,
+			tg.tgtype::integer,
+			tg.tgenabled,
+			pg_get_triggerdef(tg.oid, true),
+			pg_get_functiondef(proc.oid),
+			tg.tgisinternal,
+			COALESCE(tg.tgparentid, 0)::bigint,
+			proc_ns.nspname,
+			proc.proname
+		 FROM pg_trigger tg
+		 JOIN pg_class cls ON cls.oid = tg.tgrelid
+		 JOIN pg_namespace tbl_ns ON tbl_ns.oid = cls.relnamespace
+		 LEFT JOIN pg_proc proc ON proc.oid = tg.tgfoid
+		 LEFT JOIN pg_namespace proc_ns ON proc_ns.oid = proc.pronamespace
+		 WHERE tbl_ns.nspname = 'public'
+		 ORDER BY cls.relname, tg.tgname`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed postgres trigger catalog query pg_trigger for schema public: %w", err)
+	}
+	defer rows.Close()
+
+	triggers := make([]entity.TriggerInfo, 0)
+	for rows.Next() {
+		var row postgresTriggerCatalogRow
+		var functionDefinition sql.NullString
+		var functionSchema sql.NullString
+		var functionName sql.NullString
+		if err := rows.Scan(
+			&row.Name,
+			&row.Table,
+			&row.TypeBits,
+			&row.EnabledMode,
+			&row.DefinitionSQL,
+			&functionDefinition,
+			&row.IsInternal,
+			&row.ParentID,
+			&functionSchema,
+			&functionName,
+		); err != nil {
+			return nil, fmt.Errorf("scan postgres trigger catalog row: %w", err)
+		}
+		if functionDefinition.Valid {
+			row.FunctionDefinitionSQL = functionDefinition.String
+		}
+		if functionSchema.Valid {
+			row.FunctionSchema = functionSchema.String
+		}
+		if functionName.Valid {
+			row.FunctionName = functionName.String
+		}
+
+		trigger, included, err := normalizePostgresTrigger(row)
+		if err != nil {
+			return nil, fmt.Errorf("normalize postgres trigger %s on %s: %w", row.Name, row.Table, err)
+		}
+		if included {
+			triggers = append(triggers, trigger)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate postgres trigger catalog rows: %w", err)
+	}
+
+	return triggers, nil
 }
 
 func (a *PostgresAdapter) FetchRows(ctx context.Context, table string, req port.FetchRowsRequest) ([]map[string]interface{}, error) {

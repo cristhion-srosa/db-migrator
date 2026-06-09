@@ -18,8 +18,8 @@ export function AutoMapTables(arg1) {
   return window['go']['main']['MigratorService']['AutoMapTables'](arg1);
 }
 
-export function BuildMigrationPlan(arg1, arg2) {
-  return window['go']['main']['MigratorService']['BuildMigrationPlan'](arg1, arg2);
+export function BuildMigrationPlan(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['BuildMigrationPlan'](arg1, arg2, arg3);
 }
 
 export function CancelMigration() {
@@ -82,6 +82,10 @@ export function ReadTextFile(arg1) {
   return window['go']['main']['MigratorService']['ReadTextFile'](arg1);
 }
 
+export function ReviewTriggers(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['ReviewTriggers'](arg1, arg2, arg3);
+}
+
 export function SavePlanFileDialog(arg1) {
   return window['go']['main']['MigratorService']['SavePlanFileDialog'](arg1);
 }
@@ -90,8 +94,8 @@ export function SuggestTransformRules(arg1, arg2) {
   return window['go']['main']['MigratorService']['SuggestTransformRules'](arg1, arg2);
 }
 
-export function ValidateData(arg1, arg2) {
-  return window['go']['main']['MigratorService']['ValidateData'](arg1, arg2);
+export function ValidateData(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['ValidateData'](arg1, arg2, arg3);
 }
 
 export function ValidateTableMappings(arg1, arg2) {

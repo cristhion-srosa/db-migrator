@@ -10,7 +10,7 @@ export function AutoMapColumns(arg1:string,arg2:string,arg3:entity.TargetSchemaD
 
 export function AutoMapTables(arg1:entity.TargetSchemaDraft):Promise<Array<entity.TableMapping>>;
 
-export function BuildMigrationPlan(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft):Promise<entity.MigrationPlan>;
+export function BuildMigrationPlan(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft,arg3:Array<entity.TriggerMigration>):Promise<entity.MigrationPlan>;
 
 export function CancelMigration():Promise<void>;
 
@@ -42,11 +42,13 @@ export function PreviewSchemaChanges(arg1:entity.TargetSchemaDraft):Promise<enti
 
 export function ReadTextFile(arg1:string):Promise<string>;
 
+export function ReviewTriggers(arg1:Array<entity.TriggerMigration>,arg2:Array<entity.TableMapping>,arg3:entity.TargetSchemaDraft):Promise<entity.TriggerReviewResult>;
+
 export function SavePlanFileDialog(arg1:string):Promise<string>;
 
 export function SuggestTransformRules(arg1:string,arg2:string):Promise<Array<entity.TransformRule>>;
 
-export function ValidateData(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft):Promise<entity.ValidationResult>;
+export function ValidateData(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft,arg3:entity.ValidationOptions):Promise<entity.ValidationResult>;
 
 export function ValidateTableMappings(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft):Promise<Array<string>>;
 
