@@ -270,6 +270,45 @@ function useWorkbench() {
     transformsReviewed.value = false
   }
 
+  function addManualMapping(originTable: string, targetTable: string) {
+    if (!originTable || !targetTable) return
+    mappings.value = [new entity.TableMapping({
+      id: `map-${Date.now()}`,
+      originTable,
+      targetTable,
+      columnMappings: [],
+    }), ...mappings.value]
+    validationRun.value = false
+    transformsReviewed.value = false
+  }
+
+  function removeMapping(id: string) {
+    mappings.value = mappings.value.filter(item => item.id !== id)
+    validationRun.value = false
+    transformsReviewed.value = false
+  }
+
+  async function autoMapOne(mapping: entity.TableMapping) {
+    if (!draft.value) return
+    const mapped = await AutoMapColumns(mapping.originTable, mapping.targetTable, draft.value)
+    mappings.value = mappings.value.map(item => item.id === mapping.id
+      ? new entity.TableMapping({ ...mapping, columnMappings: mapped || [] })
+      : item)
+    validationRun.value = false
+    transformsReviewed.value = false
+  }
+
+  function updateTargetTable(table: entity.TargetTableDraft) {
+    if (!draft.value) return
+    draft.value = new entity.TargetSchemaDraft({
+      ...draft.value,
+      tables: (draft.value.tables || []).map(item => item.name === table.name || item.liveName === table.liveName
+        ? new entity.TargetTableDraft(table)
+        : item),
+    })
+    validationRun.value = false
+  }
+
   async function validate() {
     if (!draft.value) return
     busy.value = true
@@ -398,6 +437,10 @@ function useWorkbench() {
     autoMapTables,
     createSameNameTargets,
     createTargetFromOrigin,
+    addManualMapping,
+    removeMapping,
+    autoMapOne,
+    updateTargetTable,
     validate,
     addSuggestedRules,
     markTransformsReviewed,
