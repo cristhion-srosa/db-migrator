@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import PageHeader from '../../shared/ui/PageHeader.vue'
+import MetricStrip from '../../shared/ui/MetricStrip.vue'
+import { useLocale } from '../../shared/i18n/useLocale'
+import { entity } from '../../../wailsjs/go/models'
+import type { RunState } from '../workbench/types'
+
+defineProps<{
+  plan: entity.MigrationPlan | null
+  schemaPlan: entity.SchemaChangePlan | null
+  runState: RunState
+  ready: boolean
+}>()
+
+const emit = defineEmits<{ build: []; run: []; cancel: []; back: [] }>()
+const { t, formatNumber } = useLocale()
+</script>
+
+<template>
+  <section class="module-screen migration-screen">
+    <PageHeader :eyebrow="t('steps.migrate')" :title="t('migration.title')" :description="t('migration.description')" />
+    <MetricStrip :items="[
+      { label: t('metrics.steps'), value: formatNumber(plan?.steps?.length || 0) },
+      { label: t('metrics.schemaOps'), value: formatNumber(schemaPlan?.operations?.length || 0) },
+      { label: t('metrics.status'), value: t(`runState.${runState}`) },
+    ]" />
+
+    <article class="runway">
+      <div v-for="step in plan?.steps || []" :key="step.order" class="run-step">
+        <span>#{{ step.order }}</span>
+        <strong>{{ step.tableMapping.originTable }} → {{ step.tableMapping.targetTable }}</strong>
+        <small>{{ formatNumber(step.originRowCount) }} {{ t('metrics.rows') }}</small>
+      </div>
+      <div v-if="!plan" class="empty-state">{{ t('migration.empty') }}</div>
+    </article>
+
+    <footer class="screen-actions">
+      <button type="button" @click="emit('back')">{{ t('actions.back') }}</button>
+      <button type="button" @click="emit('build')">{{ t('migration.build') }}</button>
+      <button v-if="runState !== 'running'" class="primary-action" type="button" :disabled="!ready" @click="emit('run')">{{ t('migration.run') }}</button>
+      <button v-else class="danger-action" type="button" @click="emit('cancel')">{{ t('actions.cancel') }}</button>
+    </footer>
+  </section>
+</template>

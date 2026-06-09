@@ -1,12 +1,12 @@
 import { createI18n } from 'vue-i18n'
 import enUS from './locales/en-us'
 import ptBR from './locales/pt-br'
-import es from './locales/es'
+import esAR from './locales/es-ar'
 
 const messages = {
   'en-us': enUS,
   'pt-br': ptBR,
-  es,
+  'es-ar': esAR,
 } as const
 
 export type AppLocale = keyof typeof messages
@@ -14,7 +14,7 @@ export type AppLocale = keyof typeof messages
 export const languageOptions: Array<{ value: AppLocale; label: string }> = [
   { value: 'en-us', label: 'English (US)' },
   { value: 'pt-br', label: 'Português (Brasil)' },
-  { value: 'es', label: 'Español' },
+  { value: 'es-ar', label: 'Español (Argentina)' },
 ]
 
 const defaultLocale: AppLocale = 'en-us'
@@ -24,7 +24,7 @@ function normalizeLocale(raw?: string | null): AppLocale {
   const value = (raw || '').trim().toLowerCase()
   if (value in messages) return value as AppLocale
   if (value.startsWith('pt')) return 'pt-br'
-  if (value.startsWith('es')) return 'es'
+  if (value.startsWith('es')) return 'es-ar'
   if (value.startsWith('en')) return 'en-us'
   return defaultLocale
 }
