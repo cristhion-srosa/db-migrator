@@ -7,6 +7,7 @@ import {
   AutoCreateMissingSameNameTables,
   AutoMapColumns,
   AutoMapTables,
+  ApplyValidationResolutions,
   BuildMigrationPlan,
   CancelMigration,
   CloneOriginTableDraft,
@@ -328,11 +329,38 @@ function useWorkbench() {
     }
   }
 
+  function updateValidationIssue(issueID: string, patch: Partial<entity.ValidationIssue>) {
+    validationIssues.value = validationIssues.value.map(issue => issue.issueId === issueID
+      ? new entity.ValidationIssue({ ...issue, ...patch })
+      : issue)
+  }
+
+  async function applyValidationResolutions() {
+    mappings.value = await ApplyValidationResolutions(mappings.value, validationIssues.value)
+    validationRun.value = false
+    transformsReviewed.value = true
+    migrationPlan.value = null
+    schemaPlan.value = null
+    setNotice('success', 'Validation resolutions applied. Rerun validation before migrating.')
+  }
+
   async function addSuggestedRules(mapping: entity.TableMapping, column: entity.ColumnMapping) {
     const rules = await SuggestTransformRules(column.originType, column.targetType)
     column.transformsEnabled = true
     column.transformRules = rules || []
     mappings.value = mappings.value.map(item => item.id === mapping.id ? new entity.TableMapping(mapping) : item)
+    transformsReviewed.value = true
+    validationRun.value = false
+    migrationPlan.value = null
+    schemaPlan.value = null
+  }
+
+  function updateColumnTransform(mapping: entity.TableMapping, columnIndex: number, patch: Partial<entity.ColumnMapping>) {
+    const nextColumns = [...(mapping.columnMappings || [])]
+    nextColumns[columnIndex] = new entity.ColumnMapping({ ...nextColumns[columnIndex], ...patch, transformsEnabled: true })
+    mappings.value = mappings.value.map(item => item.id === mapping.id
+      ? new entity.TableMapping({ ...mapping, columnMappings: nextColumns })
+      : item)
     transformsReviewed.value = true
     validationRun.value = false
     migrationPlan.value = null
@@ -442,7 +470,10 @@ function useWorkbench() {
     autoMapOne,
     updateTargetTable,
     validate,
+    updateValidationIssue,
+    applyValidationResolutions,
     addSuggestedRules,
+    updateColumnTransform,
     markTransformsReviewed,
     reviewTriggers,
     buildPlan,

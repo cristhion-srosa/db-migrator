@@ -9,6 +9,7 @@ defineProps<{
 
 const emit = defineEmits<{
   suggest: [mapping: entity.TableMapping, column: entity.ColumnMapping]
+  updateTransform: [mapping: entity.TableMapping, columnIndex: number, patch: Partial<entity.ColumnMapping>]
   next: []
   back: []
 }>()
@@ -36,6 +37,21 @@ const { t } = useLocale()
           <button type="button" @click="emit('suggest', mapping, column)">
             {{ column.transformRules?.length ? t('transforms.refresh') : t('transforms.suggest') }}
           </button>
+          <textarea
+            :value="column.transformExpression || ''"
+            :placeholder="t('transforms.expression')"
+            @input="emit('updateTransform', mapping, (mapping.columnMappings || []).indexOf(column), { transformExpression: ($event.target as HTMLTextAreaElement).value })"
+          ></textarea>
+          <div class="rule-list">
+            <div v-for="(rule, index) in column.transformRules || []" :key="index" class="rule-row">
+              <input :value="rule.matchType" @input="rule.matchType = ($event.target as HTMLInputElement).value; emit('updateTransform', mapping, (mapping.columnMappings || []).indexOf(column), { transformRules: column.transformRules })" />
+              <input :value="rule.originValue" @input="rule.originValue = ($event.target as HTMLInputElement).value; emit('updateTransform', mapping, (mapping.columnMappings || []).indexOf(column), { transformRules: column.transformRules })" />
+              <input :value="rule.targetValue" @input="rule.targetValue = ($event.target as HTMLInputElement).value; emit('updateTransform', mapping, (mapping.columnMappings || []).indexOf(column), { transformRules: column.transformRules })" />
+            </div>
+            <button type="button" @click="emit('updateTransform', mapping, (mapping.columnMappings || []).indexOf(column), { transformRules: [...(column.transformRules || []), new entity.TransformRule({ matchType: 'exact', originValue: '', targetValue: '' })] })">
+              {{ t('transforms.addRule') }}
+            </button>
+          </div>
         </div>
       </article>
     </div>

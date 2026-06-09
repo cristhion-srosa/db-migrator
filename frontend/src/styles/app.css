@@ -408,6 +408,12 @@ input, select {
 }
 small { color: var(--muted); }
 .issue-row.blocking, .review-row.blocking { border-color: var(--danger); }
+.resolution-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(180px, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
 .issue-type {
   color: var(--accent);
   font-size: 11px;
@@ -419,6 +425,23 @@ small { color: var(--muted); }
 .transform-row {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+}
+.transform-row textarea,
+.transform-row .rule-list {
+  grid-column: 1 / -1;
+}
+.transform-row textarea {
+  min-height: 70px;
+  resize: vertical;
+}
+.rule-list {
+  display: grid;
+  gap: 8px;
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 .transform-row.mismatch { border-left: 5px solid var(--warn); }
 .transform-row.active { border-left: 5px solid var(--accent); }
@@ -744,6 +767,11 @@ small { color: var(--muted); }
   }
 
   .target-column-row {
+    grid-template-columns: 1fr;
+  }
+
+  .resolution-row,
+  .rule-row {
     grid-template-columns: 1fr;
   }
 }

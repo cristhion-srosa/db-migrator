@@ -66,12 +66,17 @@ export default {
     description: 'Escaneie os dados mapeados antes da migração e impeça bloqueios de chegar à execução.',
     run: 'Executar validação',
     empty: 'Ainda não há achados. Execute a validação para preencher o registro.',
+    chooseResolution: 'Escolha a resolução',
+    defaultValue: 'Valor padrão',
+    apply: 'Aplicar resoluções',
   },
   transforms: {
     title: 'Laboratório de transformações',
     description: 'Anexe regras de normalização a colunas incompatíveis ou a qualquer coluna que precise limpeza controlada.',
     suggest: 'Sugerir regras',
     refresh: 'Atualizar regras',
+    expression: 'Expressão de transformação',
+    addRule: 'Adicionar regra',
   },
   triggers: {
     title: 'Quadro de triggers',

@@ -60,6 +60,8 @@ const workbench = useWorkbench()
       :busy="workbench.busy.value"
       :logs="workbench.logs.value"
       :progress="workbench.progress.value"
+      @update-issue="workbench.updateValidationIssue"
+      @apply-resolutions="workbench.applyValidationResolutions"
       @run="workbench.validate"
       @back="workbench.back"
       @next="workbench.next"
@@ -69,6 +71,7 @@ const workbench = useWorkbench()
       v-else-if="workbench.currentStep.value === 'transforms'"
       :mappings="workbench.mappings.value"
       @suggest="workbench.addSuggestedRules"
+      @update-transform="workbench.updateColumnTransform"
       @back="workbench.back"
       @next="() => { workbench.markTransformsReviewed(); workbench.next() }"
     />

@@ -12,7 +12,13 @@ defineProps<{
   progress: RuntimeProgress | null
 }>()
 
-const emit = defineEmits<{ run: []; next: []; back: [] }>()
+const emit = defineEmits<{
+  run: []
+  next: []
+  back: []
+  updateIssue: [issueID: string, patch: Partial<entity.ValidationIssue>]
+  applyResolutions: []
+}>()
 const { t, formatNumber } = useLocale()
 </script>
 
@@ -35,6 +41,18 @@ const { t, formatNumber } = useLocale()
         <strong>{{ issue.originTable }} → {{ issue.targetTable }}</strong>
         <p>{{ issue.message }}</p>
         <small>{{ formatNumber(issue.affectedRows) }} {{ t('metrics.rows') }}</small>
+        <div v-if="issue.allowedResolutions?.length" class="resolution-row">
+          <select :value="issue.resolution" @change="emit('updateIssue', issue.issueId, { resolution: ($event.target as HTMLSelectElement).value })">
+            <option value="">{{ t('validation.chooseResolution') }}</option>
+            <option v-for="resolution in issue.allowedResolutions" :key="resolution" :value="resolution">{{ resolution }}</option>
+          </select>
+          <input
+            v-if="issue.resolution === 'default_value'"
+            :placeholder="t('validation.defaultValue')"
+            :value="issue.defaultValue"
+            @input="emit('updateIssue', issue.issueId, { defaultValue: ($event.target as HTMLInputElement).value })"
+          />
+        </div>
       </div>
     </article>
 
@@ -49,6 +67,7 @@ const { t, formatNumber } = useLocale()
     <footer class="screen-actions">
       <button type="button" @click="emit('back')">{{ t('actions.back') }}</button>
       <button type="button" @click="emit('run')">{{ busy ? t('actions.running') : t('validation.run') }}</button>
+      <button type="button" :disabled="!issues.some(issue => issue.resolution)" @click="emit('applyResolutions')">{{ t('validation.apply') }}</button>
       <button class="primary-action" type="button" :disabled="issues.some(issue => issue.blocking)" @click="emit('next')">{{ t('actions.continue') }}</button>
     </footer>
   </section>

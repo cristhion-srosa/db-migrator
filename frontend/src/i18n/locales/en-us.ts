@@ -66,12 +66,17 @@ export default {
     description: 'Scan mapped data before migration and keep blocking problems out of the run stage.',
     run: 'Run validation',
     empty: 'No findings yet. Run validation to populate the ledger.',
+    chooseResolution: 'Choose resolution',
+    defaultValue: 'Default value',
+    apply: 'Apply resolutions',
   },
   transforms: {
     title: 'Transform lab',
     description: 'Attach normalization rules to mismatched columns or any column that needs controlled cleanup.',
     suggest: 'Suggest rules',
     refresh: 'Refresh rules',
+    expression: 'Transform expression',
+    addRule: 'Add rule',
   },
   triggers: {
     title: 'Trigger board',
