@@ -30,8 +30,14 @@ const { t } = useLocale()
       <h2>{{ t('triggers.review') }}</h2>
       <div v-for="item in review.reviews || []" :key="item.triggerId" class="review-row" :class="{ blocking: item.blocking }">
         <strong>{{ item.name }}</strong>
-        <span>{{ item.targetTable }}</span>
+        <span>{{ item.originTable }} → {{ item.targetTable || '—' }}</span>
+        <span class="proof-pill" :class="item.proofStatus">{{ item.proofStatus }}</span>
         <small>{{ item.proofMessage }}</small>
+        <div v-if="item.issues?.length" class="trigger-issues">
+          <p v-for="issue in item.issues" :key="`${item.triggerId}-${issue.code}-${issue.message}`" :class="issue.severity">
+            <strong>{{ issue.severity }}</strong> {{ issue.message }}
+          </p>
+        </div>
       </div>
     </article>
 

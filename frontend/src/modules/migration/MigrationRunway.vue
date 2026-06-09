@@ -32,6 +32,10 @@ const { t, formatNumber } = useLocale()
       <div v-if="progress" class="progress-line">
         {{ progress.phase || progress.table || 'migration' }} · {{ formatNumber(progress.current || 0) }} / {{ formatNumber(progress.total || 0) }}
       </div>
+      <div v-for="operation in schemaPlan?.operations || []" :key="`${operation.type}-${operation.table}-${operation.column}`" class="schema-op">
+        <span>{{ operation.type }}</span>
+        <strong>{{ operation.details || operation.table }}</strong>
+      </div>
       <div v-for="step in plan?.steps || []" :key="step.order" class="run-step">
         <span>#{{ step.order }}</span>
         <strong>{{ step.tableMapping.originTable }} → {{ step.tableMapping.targetTable }}</strong>
