@@ -92,11 +92,11 @@ db-migrator/
 - [ ] Add a changelog
 - [ ] Add more configuration options
 - [X] Add options to config insert and fetch batch sizes
-- [ ] Support more types of invalid data
-- [ ] More options to transform invalid data
-- [X/N] Merge/create options for tables (create is now supported, merge will be added still)
+- [X] Support more types of invalid data
+- [X] More options to transform invalid data
+- [X/N] Merge/create options for tables (create is now supported, merge will be added later)
 - [X] Option to keep or recreate origin IDs
-- [X] Support to migrate numeric do uuid primary keys
+- [X] Support to migrate numeric to uuid primary keys
 - [ ] Option to truncate target DB before migration
 - [X] Light mode
 - [X] More language options
