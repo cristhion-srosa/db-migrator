@@ -16,6 +16,7 @@ import (
 
 // Reuses mock from engine tests via interface
 type mockDB struct {
+	driverName          string
 	rows                []map[string]interface{}
 	rowsByTable         map[string][]map[string]interface{}
 	insertPK            int64
@@ -23,8 +24,14 @@ type mockDB struct {
 	inserts             []map[string]interface{}
 	insertsByTable      map[string][]map[string]interface{}
 	fetchCalls          []port.FetchRowsRequest
+	fetchCallTables     []string
 	duplicateCountCalls []duplicateCountCall
 	countDuplicatesFunc func(ctx context.Context, table1 string, cols1 []string, table2 string, cols2 []string) (int64, error)
+	beginTxCalls        int
+	commitTxCalls       int
+	rollbackTxCalls     int
+	appliedSchemaPlans  []entity.SchemaChangePlan
+	applySchemaErr      error
 }
 
 type duplicateCountCall struct {
@@ -34,7 +41,12 @@ type duplicateCountCall struct {
 	cols2  []string
 }
 
-func (m *mockDB) Driver() string                                                 { return "postgres" }
+func (m *mockDB) Driver() string {
+	if m.driverName != "" {
+		return m.driverName
+	}
+	return "postgres"
+}
 func (m *mockDB) Connect(ctx context.Context, cfg entity.ConnectionConfig) error { return nil }
 func (m *mockDB) Close() error                                                   { return nil }
 func (m *mockDB) IntrospectSchema(ctx context.Context) (*entity.SchemaInfo, error) {
@@ -45,6 +57,7 @@ func (m *mockDB) BeginBulkLoad(ctx context.Context, spec entity.BulkLoadSpec) (p
 }
 func (m *mockDB) FetchRows(ctx context.Context, table string, req port.FetchRowsRequest) ([]map[string]interface{}, error) {
 	m.fetchCalls = append(m.fetchCalls, req)
+	m.fetchCallTables = append(m.fetchCallTables, table)
 
 	rows := m.rows
 	if m.rowsByTable != nil {
@@ -139,13 +152,28 @@ func (m *mockDB) CountDuplicatesAcrossTables(ctx context.Context, table1 string,
 }
 func (m *mockDB) DisableFKChecks(ctx context.Context) error { return nil }
 func (m *mockDB) EnableFKChecks(ctx context.Context) error  { return nil }
-func (m *mockDB) BeginTx(ctx context.Context) error         { return nil }
-func (m *mockDB) CommitTx(ctx context.Context) error        { return nil }
-func (m *mockDB) RollbackTx(ctx context.Context) error      { return nil }
+func (m *mockDB) BeginTx(ctx context.Context) error {
+	m.beginTxCalls++
+	return nil
+}
+func (m *mockDB) CommitTx(ctx context.Context) error {
+	m.commitTxCalls++
+	return nil
+}
+func (m *mockDB) RollbackTx(ctx context.Context) error {
+	m.rollbackTxCalls++
+	return nil
+}
 func (m *mockDB) RenderSchemaPlan(live *entity.SchemaInfo, draft entity.TargetSchemaDraft, plan entity.SchemaChangePlan) (entity.SchemaChangePlan, error) {
 	return plan, nil
 }
-func (m *mockDB) ApplySchemaPlan(ctx context.Context, plan entity.SchemaChangePlan) error { return nil }
+func (m *mockDB) ApplySchemaPlan(ctx context.Context, plan entity.SchemaChangePlan) error {
+	if m.applySchemaErr != nil {
+		return m.applySchemaErr
+	}
+	m.appliedSchemaPlans = append(m.appliedSchemaPlans, plan)
+	return nil
+}
 func (m *mockDB) RollbackSchemaPlan(ctx context.Context, plan entity.SchemaChangePlan) error {
 	return nil
 }
@@ -175,7 +203,15 @@ func (m *validationMockDB) GetRowCount(ctx context.Context, table string) (int64
 }
 
 func emittedLogMessages(emitter *event.MockEmitter) []string {
-	messages := make([]string, 0, len(emitter.Events))
+	messages := make([]string, 0, len(emittedLogs(emitter)))
+	for _, entry := range emittedLogs(emitter) {
+		messages = append(messages, entry.Message)
+	}
+	return messages
+}
+
+func emittedLogs(emitter *event.MockEmitter) []entity.LogEntry {
+	logs := make([]entity.LogEntry, 0, len(emitter.Events))
 	for _, entry := range emitter.Events {
 		if entry.Name != "migration:log" {
 			continue
@@ -184,9 +220,24 @@ func emittedLogMessages(emitter *event.MockEmitter) []string {
 		if !ok {
 			continue
 		}
-		messages = append(messages, logEntry.Message)
+		logs = append(logs, logEntry)
 	}
-	return messages
+	return logs
+}
+
+func emittedValidationProgress(emitter *event.MockEmitter) []entity.ValidationProgress {
+	progressEvents := make([]entity.ValidationProgress, 0, len(emitter.Events))
+	for _, entry := range emitter.Events {
+		if entry.Name != "validation:progress" {
+			continue
+		}
+		progress, ok := entry.Data.(entity.ValidationProgress)
+		if !ok {
+			continue
+		}
+		progressEvents = append(progressEvents, progress)
+	}
+	return progressEvents
 }
 
 type mockDBBulkSession struct {
@@ -328,7 +379,7 @@ func TestMigrationService_BuildPlan(t *testing.T) {
 		{ID: "2", OriginTable: "orders", TargetTable: "t_orders"},
 	}
 
-	plan, err := svc.BuildPlan(context.Background(), mappings, schema, entity.TargetSchemaDraft{})
+	plan, err := svc.BuildPlan(context.Background(), mappings, schema, &entity.SchemaInfo{}, entity.TargetSchemaDraft{}, nil)
 	require.NoError(t, err)
 
 	require.Len(t, plan.Steps, 2)
@@ -352,7 +403,7 @@ func TestMigrationService_BuildPlan_PseudoFKAmbiguityUsesTargetKeyProjection(t *
 
 	mappings, schema, draft := compositePseudoFKAmbiguityFixture()
 
-	_, err := svc.BuildPlan(context.Background(), mappings, schema, draft)
+	_, err := svc.BuildPlan(context.Background(), mappings, schema, &entity.SchemaInfo{}, draft, nil)
 	require.NoError(t, err)
 	require.Len(t, origin.duplicateCountCalls, 1)
 	assert.Equal(t, []string{"legacy_account_id", "legacy_tenant_id"}, origin.duplicateCountCalls[0].cols1)
@@ -374,9 +425,179 @@ func TestMigrationService_BuildPlan_PseudoFKAmbiguityRejectsProjectedCollisions(
 
 	mappings, schema, draft := compositePseudoFKAmbiguityFixture()
 
-	_, err := svc.BuildPlan(context.Background(), mappings, schema, draft)
+	_, err := svc.BuildPlan(context.Background(), mappings, schema, &entity.SchemaInfo{}, draft, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "is ambiguous")
+}
+
+func TestMigrationService_ReviewTriggersFlagsRenamedDependencies(t *testing.T) {
+	origin := &mockDB{driverName: "postgres"}
+	target := &mockDB{driverName: "postgres"}
+	svc := NewMigrationService(origin, target, event.NewMockEmitter())
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "users", Columns: []entity.ColumnInfo{{Name: "full_name"}}},
+		},
+	}
+	targetSchema := &entity.SchemaInfo{}
+	mappings := []entity.TableMapping{{
+		ID:          "users",
+		OriginTable: "users",
+		TargetTable: "app_users",
+		ColumnMappings: []entity.ColumnMapping{
+			{OriginColumn: "full_name", TargetColumn: "display_name"},
+		},
+	}}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{{
+			Name: "app_users",
+			Columns: []entity.TargetColumnDraft{
+				{Name: "display_name", DataType: "text"},
+			},
+		}},
+	}
+	triggers := []entity.TriggerMigration{{
+		ID:             "users-trigger",
+		Name:           "users_before_insert",
+		OriginTable:    "users",
+		Timing:         "BEFORE",
+		Events:         []string{"INSERT"},
+		Level:          "ROW",
+		Keep:           true,
+		SourceSQL:      "CREATE OR REPLACE FUNCTION public.audit_users() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.full_name := trim(NEW.full_name); RETURN NEW; END; $$; CREATE TRIGGER users_before_insert BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION public.audit_users();",
+		SQL:            "CREATE OR REPLACE FUNCTION public.audit_users() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.full_name := trim(NEW.full_name); RETURN NEW; END; $$; CREATE TRIGGER users_before_insert BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION public.audit_users();",
+		FunctionName:   "audit_users",
+		FunctionSchema: "public",
+	}}
+
+	result, err := svc.ReviewTriggers(context.Background(), triggers, mappings, originSchema, targetSchema, draft)
+	require.NoError(t, err)
+	require.Len(t, result.Reviews, 1)
+	assert.True(t, result.Reviews[0].Blocking)
+	assert.False(t, result.Reviews[0].Compatible)
+
+	issues := result.Reviews[0].Issues
+	require.Len(t, issues, 2)
+	assert.Equal(t, "stale_column_reference", issues[0].Code)
+	assert.Equal(t, "stale_on_table_reference", issues[1].Code)
+}
+
+func TestMigrationService_ReviewTriggersRunsPostgresProofWhenCompatible(t *testing.T) {
+	origin := &mockDB{driverName: "postgres"}
+	target := &mockDB{driverName: "postgres"}
+	svc := NewMigrationService(origin, target, event.NewMockEmitter())
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "users", Columns: []entity.ColumnInfo{{Name: "display_name"}}},
+		},
+	}
+	targetSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{{Name: "app_users"}},
+	}
+	mappings := []entity.TableMapping{{
+		ID:          "users",
+		OriginTable: "users",
+		TargetTable: "app_users",
+		ColumnMappings: []entity.ColumnMapping{
+			{OriginColumn: "display_name", TargetColumn: "display_name"},
+		},
+	}}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{{
+			Name: "app_users",
+			Columns: []entity.TargetColumnDraft{
+				{Name: "display_name", DataType: "text"},
+			},
+		}},
+	}
+	triggerSQL := "CREATE OR REPLACE FUNCTION public.audit_users() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.display_name := trim(NEW.display_name); RETURN NEW; END; $$; CREATE TRIGGER users_before_insert BEFORE INSERT ON app_users FOR EACH ROW EXECUTE FUNCTION public.audit_users();"
+	triggers := []entity.TriggerMigration{{
+		ID:             "users-trigger",
+		Name:           "users_before_insert",
+		OriginTable:    "users",
+		Timing:         "BEFORE",
+		Events:         []string{"INSERT"},
+		Level:          "ROW",
+		Keep:           true,
+		SourceSQL:      triggerSQL,
+		SQL:            triggerSQL,
+		FunctionName:   "audit_users",
+		FunctionSchema: "public",
+	}}
+
+	result, err := svc.ReviewTriggers(context.Background(), triggers, mappings, originSchema, targetSchema, draft)
+	require.NoError(t, err)
+	require.Len(t, result.Reviews, 1)
+	assert.False(t, result.Reviews[0].Blocking)
+	assert.True(t, result.Reviews[0].Compatible)
+	assert.Equal(t, entity.TriggerProofPassed, result.Reviews[0].ProofStatus)
+	assert.Equal(t, 1, target.beginTxCalls)
+	assert.Equal(t, 1, target.rollbackTxCalls)
+	require.Len(t, target.appliedSchemaPlans, 1)
+	assert.Equal(t, []string{triggerSQL}, target.appliedSchemaPlans[0].ForwardSQL)
+}
+
+func TestMigrationService_ExecuteAppliesCompatibleTriggersAfterDataMigration(t *testing.T) {
+	origin := &mockDB{driverName: "mysql"}
+	target := &mockDB{driverName: "mysql"}
+	svc := NewMigrationService(origin, target, event.NewMockEmitter())
+
+	triggerSQL := "CREATE TRIGGER `users_before_insert` BEFORE INSERT ON `app_users` FOR EACH ROW SET NEW.display_name = TRIM(NEW.display_name)"
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{{
+			Order:     1,
+			IsLargest: true,
+			TableMapping: entity.TableMapping{
+				ID:          "users",
+				OriginTable: "users",
+				TargetTable: "app_users",
+				ColumnMappings: []entity.ColumnMapping{
+					{OriginColumn: "display_name", TargetColumn: "display_name"},
+				},
+			},
+		}},
+		Triggers: []entity.TriggerMigration{{
+			ID:          "users-trigger",
+			Name:        "users_before_insert",
+			OriginTable: "users",
+			TargetTable: "app_users",
+			Timing:      "BEFORE",
+			Events:      []string{"INSERT"},
+			Level:       "ROW",
+			Keep:        true,
+			SourceSQL:   triggerSQL,
+			SQL:         triggerSQL,
+		}},
+	}
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{{
+			Name:       "users",
+			PrimaryKey: []string{"id"},
+			Columns: []entity.ColumnInfo{
+				{Name: "id", IsPrimaryKey: true},
+				{Name: "display_name"},
+			},
+		}},
+	}
+	targetSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{{
+			Name:       "app_users",
+			PrimaryKey: []string{"id"},
+			Columns: []entity.ColumnInfo{
+				{Name: "id", IsPrimaryKey: true},
+				{Name: "display_name"},
+			},
+		}},
+	}
+
+	err := svc.Execute(context.Background(), plan, entity.SchemaChangePlan{}, originSchema, targetSchema, entity.MigrationConfig{
+		PreserveOriginIDs: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, target.appliedSchemaPlans, 1)
+	assert.Equal(t, []string{triggerSQL}, target.appliedSchemaPlans[0].ForwardSQL)
 }
 
 func compositePseudoFKAmbiguityFixture() ([]entity.TableMapping, *entity.SchemaInfo, entity.TargetSchemaDraft) {
@@ -513,7 +734,7 @@ func TestMigrationService_ValidateData_SkipsPseudoValidationWhenDraftHasNoPseudo
 		},
 	}
 
-	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft)
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft, entity.ValidationOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, result.Issues, 1)
@@ -601,7 +822,7 @@ func TestMigrationService_ValidateData_AllowsPseudoFKFallbackWhenReferencedTarge
 		},
 	}
 
-	result, err := svc.ValidateData(context.Background(), mappings, originSchema, targetSchema, draft)
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, targetSchema, draft, entity.ValidationOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, result.Issues, 0)
@@ -691,10 +912,392 @@ func TestMigrationService_ValidateData_MatchesPseudoFKOriginTuplesInReferencedOr
 		},
 	}
 
-	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft)
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft, entity.ValidationOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, result.Issues, 0)
+}
+
+func TestMigrationService_ValidateData_FindsBlockingTransformAndTargetValueIssues(t *testing.T) {
+	origin := &validationMockDB{
+		mockDB: mockDB{
+			rowsByTable: map[string][]map[string]interface{}{
+				"orders": {
+					{
+						"id":          int64(1),
+						"status_text": "maybe",
+						"external_id": "not-a-uuid",
+						"short_code":  "TOO-LONG",
+						"state":       "archived",
+					},
+				},
+			},
+		},
+	}
+	target := &mockDB{}
+	emitter := event.NewMockEmitter()
+
+	svc := NewMigrationService(origin, target, emitter)
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{{
+			Name:       "orders",
+			RowCount:   1,
+			PrimaryKey: []string{"id"},
+		}},
+	}
+	mappings := []entity.TableMapping{{
+		ID:          "orders",
+		OriginTable: "orders",
+		TargetTable: "t_orders",
+		ColumnMappings: []entity.ColumnMapping{
+			{
+				OriginColumn: "status_text",
+				TargetColumn: "status_flag",
+				OriginType:   "varchar(20)",
+				TargetType:   "boolean",
+				HasMismatch:  true,
+				TransformRules: []entity.TransformRule{
+					{MatchType: "convert"},
+				},
+			},
+			{OriginColumn: "external_id", TargetColumn: "external_id", OriginType: "varchar(36)", TargetType: "uuid"},
+			{OriginColumn: "short_code", TargetColumn: "short_code", OriginType: "varchar(20)", TargetType: "varchar(5)"},
+			{OriginColumn: "state", TargetColumn: "state", OriginType: "varchar(20)", TargetType: "enum"},
+		},
+	}}
+	draft := entity.TargetSchemaDraft{
+		Enums: []entity.EnumInfo{{
+			Name:   "order_state_enum",
+			Labels: []string{"draft", "paid"},
+		}},
+		Tables: []entity.TargetTableDraft{{
+			Name: "t_orders",
+			Columns: []entity.TargetColumnDraft{
+				{Name: "status_flag", DataType: "boolean", IsNullable: true},
+				{Name: "external_id", DataType: "uuid", IsNullable: true},
+				{Name: "short_code", DataType: "varchar(5)", IsNullable: true},
+				{Name: "state", DataType: "enum", EnumType: "order_state_enum", IsNullable: true},
+			},
+		}},
+	}
+
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft, entity.ValidationOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Issues, 4)
+
+	byType := make(map[string]entity.ValidationIssue, len(result.Issues))
+	for _, issue := range result.Issues {
+		byType[issue.IssueType] = issue
+		assert.True(t, issue.Blocking)
+	}
+
+	logs := emittedLogMessages(emitter)
+	assert.Contains(t, logs, "Starting mapped-value validation scans...")
+	assert.Contains(t, logs, "Scanning orders -> t_orders for mapped-value validation across 4 column(s)...")
+	assert.Contains(t, logs, "Finished mapped-value validation for orders -> t_orders (1 rows checked)")
+
+	assert.Equal(t, int64(1), byType["transform_invalid"].AffectedRows)
+	assert.Equal(t, int64(1), byType["invalid_uuid"].AffectedRows)
+	assert.Equal(t, int64(1), byType["value_too_long"].AffectedRows)
+	assert.Equal(t, int64(1), byType["invalid_enum"].AffectedRows)
+	assert.Equal(t, []string{"maybe"}, byType["transform_invalid"].SampleValues)
+	assert.Equal(t, "trim | lower", byType["invalid_uuid"].SuggestedTransformExpression)
+	assert.NotEmpty(t, byType["invalid_uuid"].SuggestedTransformRules)
+	assert.Equal(t, []string{"archived"}, byType["invalid_enum"].SampleValues)
+	assert.NotEmpty(t, byType["invalid_enum"].SuggestedTransformRules)
+}
+
+func TestMigrationService_ValidateData_FindsMissingReferencedOriginRowsForRealForeignKeys(t *testing.T) {
+	origin := &validationMockDB{
+		mockDB: mockDB{
+			rowsByTable: map[string][]map[string]interface{}{
+				"customers": {
+					{"id": int64(1)},
+				},
+				"orders": {
+					{"id": int64(10), "customer_id": int64(2)},
+				},
+			},
+		},
+	}
+	target := &mockDB{}
+	emitter := event.NewMockEmitter()
+
+	svc := NewMigrationService(origin, target, emitter)
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{
+				Name:       "customers",
+				RowCount:   1,
+				PrimaryKey: []string{"id"},
+			},
+			{
+				Name:       "orders",
+				RowCount:   1,
+				PrimaryKey: []string{"id"},
+				ForeignKeys: []entity.FKInfo{
+					{
+						ConstraintName:   "orders_customer_id_fkey",
+						ColumnName:       "customer_id",
+						ReferencedTable:  "customers",
+						ReferencedColumn: "id",
+					},
+				},
+			},
+		},
+	}
+	mappings := []entity.TableMapping{
+		{
+			ID:          "customers",
+			OriginTable: "customers",
+			TargetTable: "t_customers",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+			},
+		},
+		{
+			ID:          "orders",
+			OriginTable: "orders",
+			TargetTable: "t_orders",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "customer_id", TargetColumn: "customer_id", OriginType: "int", TargetType: "int"},
+			},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "t_customers",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+				},
+			},
+			{
+				Name:       "t_orders",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+					{Name: "customer_id", DataType: "integer", IsNullable: true},
+				},
+			},
+		},
+	}
+
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft, entity.ValidationOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Issues, 1)
+	assert.Equal(t, "fk_missing_reference", result.Issues[0].IssueType)
+	assert.True(t, result.Issues[0].Blocking)
+	assert.Equal(t, int64(1), result.Issues[0].AffectedRows)
+	assert.ElementsMatch(t, []string{entity.ValidationResolutionSkipRow, entity.ValidationResolutionNullTuple}, result.Issues[0].AllowedResolutions)
+	logs := emittedLogMessages(emitter)
+	assert.Contains(t, logs, "Starting real foreign-key validation scans...")
+	assert.Contains(t, logs, "Loading referenced origin keys from customers for foreign-key validation...")
+	assert.Contains(t, logs, "Scanning orders -> t_orders for real foreign-key validation across 1 foreign key(s)...")
+	assert.Contains(t, logs, "Finished real foreign-key validation for orders -> t_orders (1 rows checked)")
+}
+
+func TestMigrationService_ValidateData_SkipsDisabledStepsAndEmitsValidationProgress(t *testing.T) {
+	origin := &validationMockDB{
+		mockDB: mockDB{
+			rowsByTable: map[string][]map[string]interface{}{
+				"orders": {
+					{"id": int64(10), "external_id": "not-a-uuid"},
+				},
+			},
+		},
+		rowCounts: map[string]int64{
+			"orders": 1,
+		},
+	}
+	target := &mockDB{}
+	emitter := event.NewMockEmitter()
+
+	svc := NewMigrationService(origin, target, emitter)
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{
+				Name:       "orders",
+				RowCount:   1,
+				PrimaryKey: []string{"id"},
+			},
+		},
+	}
+	mappings := []entity.TableMapping{
+		{
+			ID:          "orders",
+			OriginTable: "orders",
+			TargetTable: "t_orders",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "external_id", TargetColumn: "external_id", OriginType: "varchar(36)", TargetType: "uuid"},
+			},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "t_orders",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+					{Name: "external_id", DataType: "uuid", IsNullable: true},
+				},
+			},
+		},
+	}
+
+	result, err := svc.ValidateData(
+		context.Background(),
+		mappings,
+		originSchema,
+		&entity.SchemaInfo{},
+		draft,
+		entity.ValidationOptions{DisabledSteps: []string{validationStepMappedValues}},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Issues, 0)
+
+	progressEvents := emittedValidationProgress(emitter)
+	require.NotEmpty(t, progressEvents)
+	finalProgress := progressEvents[len(progressEvents)-1]
+	assert.Equal(t, "completed", finalProgress.Status)
+	require.Len(t, finalProgress.Steps, 5)
+	assert.Equal(t, "completed", finalProgress.Steps[0].Status)
+	assert.Equal(t, validationStepMappedValues, finalProgress.Steps[1].StepID)
+	assert.Equal(t, "skipped", finalProgress.Steps[1].Status)
+
+	logs := emittedLogs(emitter)
+	require.NotEmpty(t, logs)
+	var skipLog *entity.LogEntry
+	for index := range logs {
+		if logs[index].StepID == validationStepMappedValues {
+			skipLog = &logs[index]
+			break
+		}
+	}
+	require.NotNil(t, skipLog)
+	assert.Equal(t, "warn", skipLog.Level)
+	assert.Contains(t, skipLog.Message, "Skipped mapped-value validation")
+}
+
+func TestMigrationService_ValidateData_SharesRowFetchesAcrossRowValidationStages(t *testing.T) {
+	origin := &validationMockDB{
+		mockDB: mockDB{
+			rowsByTable: map[string][]map[string]interface{}{
+				"customers": {
+					{"id": int64(1)},
+				},
+				"orders": {
+					{"id": int64(10), "customer_id": int64(999), "external_id": "not-a-uuid"},
+				},
+			},
+		},
+		rowCounts: map[string]int64{
+			"customers": 1,
+			"orders":    1,
+		},
+	}
+	target := &mockDB{}
+	emitter := event.NewMockEmitter()
+
+	svc := NewMigrationService(origin, target, emitter)
+
+	originSchema := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{
+				Name:       "customers",
+				RowCount:   1,
+				PrimaryKey: []string{"id"},
+			},
+			{
+				Name:       "orders",
+				RowCount:   1,
+				PrimaryKey: []string{"id"},
+				ForeignKeys: []entity.FKInfo{
+					{
+						ConstraintName:   "orders_customer_id_fkey",
+						ColumnName:       "customer_id",
+						ReferencedTable:  "customers",
+						ReferencedColumn: "id",
+					},
+				},
+			},
+		},
+	}
+	mappings := []entity.TableMapping{
+		{
+			ID:          "customers",
+			OriginTable: "customers",
+			TargetTable: "t_customers",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+			},
+		},
+		{
+			ID:          "orders",
+			OriginTable: "orders",
+			TargetTable: "t_orders",
+			ColumnMappings: []entity.ColumnMapping{
+				{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "customer_id", TargetColumn: "customer_id", OriginType: "int", TargetType: "int"},
+				{OriginColumn: "external_id", TargetColumn: "external_id", OriginType: "varchar(36)", TargetType: "uuid"},
+			},
+		},
+	}
+	draft := entity.TargetSchemaDraft{
+		Tables: []entity.TargetTableDraft{
+			{
+				Name:       "t_customers",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+				},
+			},
+			{
+				Name:       "t_orders",
+				PrimaryKey: []string{"id"},
+				Columns: []entity.TargetColumnDraft{
+					{Name: "id", DataType: "integer", IsPrimaryKey: true},
+					{Name: "customer_id", DataType: "integer", IsNullable: true},
+					{Name: "external_id", DataType: "uuid", IsNullable: true},
+				},
+				PseudoForeignKeys: []entity.TargetPseudoFKDraft{
+					{
+						Name:            "orders_customer_pseudo_fk",
+						Columns:         []string{"customer_id"},
+						ReferencedTable: "t_customers",
+						OnMissingAction: entity.PseudoFKOnMissingSetNull,
+					},
+				},
+			},
+		},
+	}
+
+	result, err := svc.ValidateData(context.Background(), mappings, originSchema, &entity.SchemaInfo{}, draft, entity.ValidationOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result.Issues, 3)
+
+	issueTypes := make([]string, 0, len(result.Issues))
+	for _, issue := range result.Issues {
+		issueTypes = append(issueTypes, issue.IssueType)
+	}
+	assert.ElementsMatch(t, []string{"invalid_uuid", "fk_missing_reference", "pseudo_fk_missing_reference"}, issueTypes)
+
+	require.Len(t, origin.fetchCalls, 6)
+	assert.Equal(t, []string{"customers", "customers", "customers", "customers", "orders", "orders"}, origin.fetchCallTables)
+	assert.Equal(t, []string{"id"}, origin.fetchCalls[0].Columns)
+	assert.Equal(t, []string{"id", "customer_id", "external_id"}, origin.fetchCalls[4].Columns)
+	assert.Equal(t, []string{"id", "customer_id", "external_id"}, origin.fetchCalls[5].Columns)
 }
 
 func TestMigrationService_Execute(t *testing.T) {

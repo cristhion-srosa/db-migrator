@@ -40,6 +40,8 @@ export namespace entity {
 	    originType: string;
 	    targetType: string;
 	    hasMismatch: boolean;
+	    transformsEnabled?: boolean;
+	    transformExpression?: string;
 	    transformRules?: TransformRule[];
 	
 	    static createFrom(source: any = {}) {
@@ -53,6 +55,8 @@ export namespace entity {
 	        this.originType = source["originType"];
 	        this.targetType = source["targetType"];
 	        this.hasMismatch = source["hasMismatch"];
+	        this.transformsEnabled = source["transformsEnabled"];
+	        this.transformExpression = source["transformExpression"];
 	        this.transformRules = this.convertValues(source["transformRules"], TransformRule);
 	    }
 	
@@ -562,6 +566,46 @@ export namespace entity {
 	        this.preserveOriginIDs = source["preserveOriginIDs"];
 	    }
 	}
+	export class TriggerMigration {
+	    id: string;
+	    name: string;
+	    originTable: string;
+	    targetTable?: string;
+	    timing: string;
+	    events: string[];
+	    level: string;
+	    enabledMode?: string;
+	    sourceSQL: string;
+	    sql: string;
+	    keep: boolean;
+	    functionSchema?: string;
+	    functionName?: string;
+	    definer?: string;
+	    actionOrder?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TriggerMigration(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.originTable = source["originTable"];
+	        this.targetTable = source["targetTable"];
+	        this.timing = source["timing"];
+	        this.events = source["events"];
+	        this.level = source["level"];
+	        this.enabledMode = source["enabledMode"];
+	        this.sourceSQL = source["sourceSQL"];
+	        this.sql = source["sql"];
+	        this.keep = source["keep"];
+	        this.functionSchema = source["functionSchema"];
+	        this.functionName = source["functionName"];
+	        this.definer = source["definer"];
+	        this.actionOrder = source["actionOrder"];
+	    }
+	}
 	export class MigrationStep {
 	    order: number;
 	    tableMapping: TableMapping;
@@ -602,6 +646,7 @@ export namespace entity {
 	}
 	export class MigrationPlan {
 	    steps: MigrationStep[];
+	    triggers?: TriggerMigration[];
 	
 	    static createFrom(source: any = {}) {
 	        return new MigrationPlan(source);
@@ -610,6 +655,7 @@ export namespace entity {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.steps = this.convertValues(source["steps"], MigrationStep);
+	        this.triggers = this.convertValues(source["triggers"], TriggerMigration);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -728,6 +774,40 @@ export namespace entity {
 		    return a;
 		}
 	}
+	export class TriggerInfo {
+	    name: string;
+	    table: string;
+	    timing: string;
+	    events: string[];
+	    level: string;
+	    enabledMode?: string;
+	    definitionSQL: string;
+	    functionDefinitionSQL?: string;
+	    functionSchema?: string;
+	    functionName?: string;
+	    definer?: string;
+	    actionOrder?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TriggerInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.table = source["table"];
+	        this.timing = source["timing"];
+	        this.events = source["events"];
+	        this.level = source["level"];
+	        this.enabledMode = source["enabledMode"];
+	        this.definitionSQL = source["definitionSQL"];
+	        this.functionDefinitionSQL = source["functionDefinitionSQL"];
+	        this.functionSchema = source["functionSchema"];
+	        this.functionName = source["functionName"];
+	        this.definer = source["definer"];
+	        this.actionOrder = source["actionOrder"];
+	    }
+	}
 	export class UniqueConstraint {
 	    constraintName: string;
 	    columns: string[];
@@ -787,6 +867,7 @@ export namespace entity {
 	export class SchemaInfo {
 	    tables: TableInfo[];
 	    enums: EnumInfo[];
+	    triggers: TriggerInfo[];
 	
 	    static createFrom(source: any = {}) {
 	        return new SchemaInfo(source);
@@ -796,6 +877,7 @@ export namespace entity {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.tables = this.convertValues(source["tables"], TableInfo);
 	        this.enums = this.convertValues(source["enums"], EnumInfo);
+	        this.triggers = this.convertValues(source["triggers"], TriggerInfo);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -829,6 +911,103 @@ export namespace entity {
 	
 	
 	
+	export class TriggerReviewIssue {
+	    code: string;
+	    severity: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TriggerReviewIssue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.severity = source["severity"];
+	        this.message = source["message"];
+	    }
+	}
+	export class TriggerReview {
+	    triggerId: string;
+	    name: string;
+	    originTable: string;
+	    targetTable?: string;
+	    keep: boolean;
+	    compatible: boolean;
+	    blocking: boolean;
+	    proofStatus: string;
+	    proofMessage?: string;
+	    issues?: TriggerReviewIssue[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TriggerReview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.triggerId = source["triggerId"];
+	        this.name = source["name"];
+	        this.originTable = source["originTable"];
+	        this.targetTable = source["targetTable"];
+	        this.keep = source["keep"];
+	        this.compatible = source["compatible"];
+	        this.blocking = source["blocking"];
+	        this.proofStatus = source["proofStatus"];
+	        this.proofMessage = source["proofMessage"];
+	        this.issues = this.convertValues(source["issues"], TriggerReviewIssue);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class TriggerReviewResult {
+	    reviews: TriggerReview[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TriggerReviewResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reviews = this.convertValues(source["reviews"], TriggerReview);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
 	export class ValidationIssue {
 	    issueId: string;
 	    originTable: string;
@@ -841,8 +1020,12 @@ export namespace entity {
 	    message?: string;
 	    affectedRows: number;
 	    allowedResolutions?: string[];
+	    blocking?: boolean;
 	    resolution: string;
 	    defaultValue: string;
+	    sampleValues?: string[];
+	    suggestedTransformExpression?: string;
+	    suggestedTransformRules?: TransformRule[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ValidationIssue(source);
@@ -861,8 +1044,42 @@ export namespace entity {
 	        this.message = source["message"];
 	        this.affectedRows = source["affectedRows"];
 	        this.allowedResolutions = source["allowedResolutions"];
+	        this.blocking = source["blocking"];
 	        this.resolution = source["resolution"];
 	        this.defaultValue = source["defaultValue"];
+	        this.sampleValues = source["sampleValues"];
+	        this.suggestedTransformExpression = source["suggestedTransformExpression"];
+	        this.suggestedTransformRules = this.convertValues(source["suggestedTransformRules"], TransformRule);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ValidationOptions {
+	    disabledSteps?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ValidationOptions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.disabledSteps = source["disabledSteps"];
 	    }
 	}
 	export class ValidationResult {

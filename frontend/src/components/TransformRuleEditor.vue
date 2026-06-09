@@ -9,20 +9,32 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  update: [rules: entity.TransformRule[]]
+  'update:rules': [rules: entity.TransformRule[]]
+  'update:expression': [expression: string]
 }>()
 const { t } = useLocale()
 
 const rules = computed(() => props.columnMapping.transformRules || [])
+const expression = computed(() => props.columnMapping.transformExpression || '')
+
+const expressionSnippets = [
+  'trim',
+  'lower',
+  'upper',
+  'replace("old", "new")',
+  'parse_date("02/01/2006")',
+  'empty_to_null',
+  'map(null, "s", true, "n", false)',
+]
 
 function addRule() {
   const newRules = [...rules.value, { matchType: 'exact', originValue: '', targetValue: '' }]
-  emit('update', newRules)
+  emit('update:rules', newRules)
 }
 
 function removeRule(index: number) {
   const newRules = rules.value.filter((_, i) => i !== index)
-  emit('update', newRules)
+  emit('update:rules', newRules)
 }
 
 function updateRule(index: number, field: 'matchType' | 'originValue' | 'targetValue', value: string) {
@@ -32,13 +44,25 @@ function updateRule(index: number, field: 'matchType' | 'originValue' | 'targetV
     }
     return r
   })
-  emit('update', newRules)
+  emit('update:rules', newRules)
+}
+
+function updateExpression(value: string) {
+  emit('update:expression', value)
+}
+
+function appendExpressionSnippet(snippet: string) {
+  const current = expression.value.trim()
+  const next = current ? `${current} | ${snippet}` : snippet
+  updateExpression(next)
 }
 
 function matchTypeLabel(matchType: string): string {
   switch (matchType) {
     case 'convert':
       return t('transformRuleEditor.matchTypes.convert')
+    case 'regex':
+      return t('transformRuleEditor.matchTypes.regex')
     case 'exact':
       return t('transformRuleEditor.matchTypes.exact')
     case 'prefix':
@@ -54,13 +78,17 @@ function matchTypeLabel(matchType: string): string {
   }
 }
 
+function setSpecialTarget(index: number, value: string) {
+  updateRule(index, 'targetValue', value)
+}
+
 async function suggestRules() {
   try {
     const suggested = await SuggestTransformRules(
       props.columnMapping.originType,
       props.columnMapping.targetType
     )
-    emit('update', suggested || [])
+    emit('update:rules', suggested || [])
   } catch (e) {
     console.error('Failed to get suggested rules:', e)
   }
@@ -108,9 +136,29 @@ const conflicts = computed(() => {
       <button @click="suggestRules" class="btn-suggest">{{ t('transformRuleEditor.suggestRules') }}</button>
     </div>
 
+    <div class="expression-card">
+      <div class="expression-label">{{ t('transformRuleEditor.expressionLabel') }}</div>
+      <textarea
+        :value="expression"
+        :placeholder="t('transformRuleEditor.expressionPlaceholder')"
+        class="expression-input"
+        @input="updateExpression(($event.target as HTMLTextAreaElement).value)"
+      />
+      <div class="expression-snippets">
+        <button
+          v-for="snippet in expressionSnippets"
+          :key="snippet"
+          class="btn-snippet"
+          @click="appendExpressionSnippet(snippet)"
+        >{{ snippet }}</button>
+      </div>
+      <div class="expression-help">{{ t('transformRuleEditor.expressionHelp') }}</div>
+    </div>
+
     <div v-for="(r, i) in rules" :key="i" class="rule-row">
       <select :value="r.matchType" @change="updateRule(i, 'matchType', ($event.target as HTMLSelectElement).value)">
         <option value="convert">{{ t('transformRuleEditor.matchTypes.convert') }}</option>
+        <option value="regex">{{ t('transformRuleEditor.matchTypes.regex') }}</option>
         <option value="exact">{{ t('transformRuleEditor.matchTypes.exact') }}</option>
         <option value="prefix">{{ t('transformRuleEditor.matchTypes.prefix') }}</option>
         <option value="suffix">{{ t('transformRuleEditor.matchTypes.suffix') }}</option>
@@ -142,11 +190,23 @@ const conflicts = computed(() => {
             :class="{ 'is-null': r.targetValue === 'NULL' }"
           />
           <button
-            @click="updateRule(i, 'targetValue', r.targetValue === 'NULL' ? '' : 'NULL')"
+            @click="setSpecialTarget(i, r.targetValue === 'NULL' ? '' : 'NULL')"
             class="btn-null"
             :class="{ active: r.targetValue === 'NULL' }"
             :title="t('transformRuleEditor.setNullTitle')"
           >NULL</button>
+          <button
+            @click="setSpecialTarget(i, r.targetValue === 'KEEP' ? '' : 'KEEP')"
+            class="btn-special"
+            :class="{ active: r.targetValue === 'KEEP' }"
+            :title="t('transformRuleEditor.keepValueTitle')"
+          >KEEP</button>
+          <button
+            @click="setSpecialTarget(i, r.targetValue === 'SKIP_ROW' ? '' : 'SKIP_ROW')"
+            class="btn-special"
+            :class="{ active: r.targetValue === 'SKIP_ROW' }"
+            :title="t('transformRuleEditor.skipRowTitle')"
+          >SKIP</button>
         </div>
       </template>
 
@@ -171,6 +231,58 @@ const conflicts = computed(() => {
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+}
+
+.expression-card {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px;
+  background: var(--color-bg-surface-1);
+  border-radius: 6px;
+}
+
+.expression-label {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.expression-input {
+  min-height: 72px;
+  padding: 8px 10px;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.expression-snippets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-snippet {
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.btn-snippet:hover {
+  background: var(--color-bg-surface-2);
+}
+
+.expression-help {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .col-label {
@@ -314,6 +426,28 @@ const conflicts = computed(() => {
 }
 
 .btn-null:hover:not(.active) {
+  background: var(--color-text-tertiary);
+}
+
+.btn-special {
+  padding: 6px 10px;
+  background: var(--color-bg-input);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-special.active {
+  background: rgba(166, 227, 161, 0.15);
+  color: var(--color-accent-green);
+  border-color: var(--color-accent-green);
+}
+
+.btn-special:hover:not(.active) {
   background: var(--color-text-tertiary);
 }
 

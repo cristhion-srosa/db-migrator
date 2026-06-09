@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import { useLocale } from '../composables/useLocale'
 import type { LogEntry } from '../composables/useMigration'
 
 const props = defineProps<{
   logs: LogEntry[]
+  stepLabels?: Record<string, string>
 }>()
 
 const logContainer = ref<HTMLElement | null>(null)
@@ -43,29 +44,69 @@ function toggleExpand(id: number) {
   expandedRows.value = nextExpanded
 }
 
+const hasStepGroups = computed(() =>
+  props.logs.some(entry => !!entry.stepId),
+)
+
+const groupedLogs = computed(() => {
+  if (!hasStepGroups.value) {
+    return [{
+      id: 'all',
+      label: '',
+      entries: props.logs,
+    }]
+  }
+
+  const groups: Array<{ id: string; label: string; entries: LogEntry[] }> = []
+  const groupMap = new Map<string, { id: string; label: string; entries: LogEntry[] }>()
+
+  for (const entry of props.logs) {
+    const groupID = entry.stepId || 'general'
+    let group = groupMap.get(groupID)
+    if (!group) {
+      const label = entry.stepId
+        ? props.stepLabels?.[entry.stepId] || entry.stepId
+        : t('logPanel.general')
+      group = { id: groupID, label, entries: [] }
+      groupMap.set(groupID, group)
+      groups.push(group)
+    }
+    group.entries.push(entry)
+  }
+
+  return groups
+})
+
 </script>
 
 <template>
   <div class="log-panel" ref="logContainer">
     <div
-      v-for="entry in logs"
-      :key="entry.id"
-      class="log-entry"
-      :class="'level-' + entry.level"
+      v-for="group in groupedLogs"
+      :key="group.id"
+      class="log-group"
     >
-      <span class="log-time">{{ formatTime(entry.timestamp) }}</span>
-      <span class="log-level">{{ entry.level.toUpperCase() }}</span>
-      <span class="log-table" v-if="entry.table">{{ entry.table }}</span>
-      <span class="log-row" v-if="entry.row">{{ t('logPanel.row', { row: entry.row }) }}</span>
-      <span class="log-message">{{ entry.message }}</span>
-      <button
-        v-if="entry.data"
-        @click="toggleExpand(entry.id)"
-        class="btn-expand"
+      <div v-if="hasStepGroups" class="log-group-title">{{ group.label }}</div>
+      <div
+        v-for="entry in group.entries"
+        :key="entry.id"
+        class="log-entry"
+        :class="'level-' + entry.level"
       >
-        {{ expandedRows.has(entry.id) ? t('logPanel.hideData') : t('logPanel.showData') }}
-      </button>
-      <pre v-if="entry.data && expandedRows.has(entry.id)" class="log-data">{{ entry.data }}</pre>
+        <span class="log-time">{{ formatTime(entry.timestamp) }}</span>
+        <span class="log-level">{{ entry.level.toUpperCase() }}</span>
+        <span class="log-table" v-if="entry.table">{{ entry.table }}</span>
+        <span class="log-row" v-if="entry.row">{{ t('logPanel.row', { row: entry.row }) }}</span>
+        <span class="log-message">{{ entry.message }}</span>
+        <button
+          v-if="entry.data"
+          @click="toggleExpand(entry.id)"
+          class="btn-expand"
+        >
+          {{ expandedRows.has(entry.id) ? t('logPanel.hideData') : t('logPanel.showData') }}
+        </button>
+        <pre v-if="entry.data && expandedRows.has(entry.id)" class="log-data">{{ entry.data }}</pre>
+      </div>
     </div>
     <div v-if="logs.length === 0" class="empty-log">
       {{ t('logPanel.waiting') }}
@@ -92,6 +133,21 @@ function toggleExpand(id: number) {
   flex-wrap: wrap;
   gap: 8px;
   align-items: baseline;
+}
+
+.log-group + .log-group {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.log-group-title {
+  margin: 0 0 8px 4px;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .level-info {
