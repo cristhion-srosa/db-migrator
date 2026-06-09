@@ -11,6 +11,7 @@ import (
 
 	"db-migrator/domain/entity"
 	"db-migrator/domain/port"
+	"db-migrator/domain/rule"
 )
 
 // Mock implementations for testing
@@ -459,6 +460,137 @@ func TestEngine_ExecuteWithTransformRules(t *testing.T) {
 
 	assert.Equal(t, "true", target.insertCalls[0]["is_active"])
 	assert.Equal(t, "false", target.insertCalls[1]["is_active"])
+}
+
+func TestEngine_AppliesTransformRulesWithoutTypeMismatchAndSkipsRows(t *testing.T) {
+	origin := &mockDatabasePort{
+		rows: []map[string]interface{}{
+			{"external_id": "550e8400-e29b-41d4-a716-446655440000"},
+			{"external_id": "not-a-uuid"},
+		},
+	}
+	target := &mockDatabasePort{}
+	engine := NewEngine(origin, target, NewIDTracker(), &mockEmitter{})
+
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{{
+			Order: 1,
+			TableMapping: entity.TableMapping{
+				ID:          "1",
+				OriginTable: "users",
+				TargetTable: "t_users",
+				ColumnMappings: []entity.ColumnMapping{
+					{
+						OriginColumn: "external_id",
+						TargetColumn: "external_id",
+						OriginType:   "varchar(36)",
+						TargetType:   "uuid",
+						TransformRules: []entity.TransformRule{
+							{MatchType: "regex", OriginValue: `(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`, TargetValue: rule.TransformTargetValueKeep},
+							{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueSkipRow},
+						},
+					},
+				},
+			},
+			OriginRowCount: 2,
+		}},
+	}
+
+	err := engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+	require.Len(t, target.insertCalls, 1)
+	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", target.insertCalls[0]["external_id"])
+}
+
+func TestEngine_AppliesTransformExpressionBeforeRules(t *testing.T) {
+	origin := &mockDatabasePort{
+		rows: []map[string]interface{}{
+			{"status": " Sim "},
+		},
+	}
+	target := &mockDatabasePort{}
+	engine := NewEngine(origin, target, NewIDTracker(), &mockEmitter{})
+
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{{
+			Order: 1,
+			TableMapping: entity.TableMapping{
+				ID:          "1",
+				OriginTable: "users",
+				TargetTable: "t_users",
+				ColumnMappings: []entity.ColumnMapping{
+					{
+						OriginColumn:        "status",
+						TargetColumn:        "is_active",
+						OriginType:          "varchar(20)",
+						TargetType:          "boolean",
+						TransformExpression: `trim | lower`,
+						TransformRules: []entity.TransformRule{
+							{MatchType: "exact", OriginValue: "sim", TargetValue: "true"},
+							{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
+						},
+					},
+				},
+			},
+			OriginRowCount: 1,
+		}},
+	}
+
+	err := engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+	require.Len(t, target.insertCalls, 1)
+	assert.Equal(t, true, target.insertCalls[0]["is_active"])
+}
+
+func TestEngine_AppliesRealForeignKeyTupleResolution(t *testing.T) {
+	origin := &mockDatabasePort{
+		rowsByTable: map[string][]map[string]interface{}{
+			"orders": {
+				{"id": int64(10), "customer_id": int64(2)},
+			},
+		},
+	}
+	target := &mockDatabasePort{}
+	engine := NewEngine(origin, target, NewIDTracker(), &mockEmitter{})
+	engine.SetOriginFKs(map[string][]entity.FKInfo{
+		"orders": {{
+			ConstraintName:   "orders_customer_id_fkey",
+			ColumnName:       "customer_id",
+			ReferencedTable:  "customers",
+			ReferencedColumn: "id",
+		}},
+	})
+	engine.SetOriginPKs(map[string][]string{
+		"orders":    {"id"},
+		"customers": {"id"},
+	})
+
+	plan := entity.MigrationPlan{
+		Steps: []entity.MigrationStep{{
+			Order: 1,
+			TableMapping: entity.TableMapping{
+				ID:          "orders",
+				OriginTable: "orders",
+				TargetTable: "t_orders",
+				ColumnMappings: []entity.ColumnMapping{
+					{OriginColumn: "id", TargetColumn: "id", OriginType: "int", TargetType: "int"},
+					{OriginColumn: "customer_id", TargetColumn: "customer_id", OriginType: "int", TargetType: "int"},
+				},
+				TupleResolutions: []entity.TupleResolutionRule{{
+					IssueID:       "fk_missing_reference:orders:t_orders:customer_id:customer_id",
+					OriginColumns: []string{"customer_id"},
+					TargetColumns: []string{"customer_id"},
+					Resolution:    entity.ValidationResolutionNullTuple,
+				}},
+			},
+			OriginRowCount: 1,
+		}},
+	}
+
+	err := engine.Execute(context.Background(), plan)
+	require.NoError(t, err)
+	require.Len(t, target.insertCallsByTable["t_orders"], 1)
+	assert.Nil(t, target.insertCallsByTable["t_orders"][0]["customer_id"])
 }
 
 func TestEngine_HaltsOnInsertError(t *testing.T) {

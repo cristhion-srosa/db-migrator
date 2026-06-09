@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"db-migrator/domain/entity"
+	"db-migrator/domain/rule"
 )
 
 func TestValidateTableMappings_Valid(t *testing.T) {
@@ -125,6 +126,40 @@ func TestValidateTableMappings_ConflictingRules(t *testing.T) {
 	errors := svc.ValidateTableMappings(mappings, origin, *NewSchemaService().BuildTargetSchemaDraft(target))
 	require.Len(t, errors, 1)
 	assert.Contains(t, errors[0], "conflicting rules")
+}
+
+func TestValidateTableMappings_InvalidTransformExpression(t *testing.T) {
+	svc := NewMappingService()
+
+	origin := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "users", Columns: []entity.ColumnInfo{{Name: "status"}}},
+		},
+	}
+	target := &entity.SchemaInfo{
+		Tables: []entity.TableInfo{
+			{Name: "t_users", Columns: []entity.ColumnInfo{{Name: "is_active"}}},
+		},
+	}
+
+	mappings := []entity.TableMapping{
+		{
+			OriginTable: "users",
+			TargetTable: "t_users",
+			ColumnMappings: []entity.ColumnMapping{
+				{
+					OriginColumn:        "status",
+					TargetColumn:        "is_active",
+					HasMismatch:         true,
+					TransformExpression: "wat()",
+				},
+			},
+		},
+	}
+
+	errors := svc.ValidateTableMappings(mappings, origin, *NewSchemaService().BuildTargetSchemaDraft(target))
+	require.Len(t, errors, 1)
+	assert.Contains(t, errors[0], "invalid transform expression")
 }
 
 func TestAutoMapColumns(t *testing.T) {
@@ -349,10 +384,13 @@ func TestSuggestTransformRules_StringToBool(t *testing.T) {
 	svc := NewMappingService()
 
 	rules := svc.SuggestTransformRules("varchar(10)", "boolean")
-	require.True(t, len(rules) >= 3)
+	require.Len(t, rules, 4)
 	assert.Equal(t, "convert", rules[0].MatchType)
-	assert.Equal(t, "exact", rules[1].MatchType)
-	assert.Equal(t, "S", rules[1].OriginValue)
+	assert.Equal(t, "regex", rules[1].MatchType)
+	assert.Equal(t, `(?i)^(s|sim|yes|y|true|t|1)$`, rules[1].OriginValue)
+	assert.Equal(t, "regex", rules[2].MatchType)
+	assert.Equal(t, "default", rules[3].MatchType)
+	assert.Equal(t, rule.TransformTargetValueNull, rules[3].TargetValue)
 }
 
 func TestSuggestTransformRules_ToInt(t *testing.T) {
@@ -362,7 +400,7 @@ func TestSuggestTransformRules_ToInt(t *testing.T) {
 	require.Len(t, rules, 2)
 	assert.Equal(t, "convert", rules[0].MatchType)
 	assert.Equal(t, "default", rules[1].MatchType)
-	assert.Equal(t, "0", rules[1].TargetValue)
+	assert.Equal(t, rule.TransformTargetValueNull, rules[1].TargetValue)
 }
 
 func TestDetectTypeMismatches(t *testing.T) {

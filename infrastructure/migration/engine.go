@@ -53,6 +53,7 @@ type fkRewriteSpec struct {
 	referencedOriginTable string
 	originColumns         []string
 	targetColumns         []string
+	issueID               string
 }
 
 func NewEngine(
@@ -686,9 +687,20 @@ func (e *Engine) buildFKRewriteSpecs(mapping entity.TableMapping) []fkRewriteSpe
 			referencedOriginTable: fk.ReferencedTable,
 			originColumns:         orderedOriginColumns,
 			targetColumns:         targetColumns,
+			issueID:               buildTupleIssueID("fk_missing_reference", mapping.OriginTable, mapping.TargetTable, orderedOriginColumns, targetColumns),
 		})
 	}
 	return specs
+}
+
+func buildTupleIssueID(issueType string, originTable string, targetTable string, originColumns []string, targetColumns []string) string {
+	return strings.Join([]string{
+		issueType,
+		originTable,
+		targetTable,
+		strings.Join(originColumns, "|"),
+		strings.Join(targetColumns, "|"),
+	}, ":")
 }
 
 func targetPKRewrittenByFK(targetPKColumn string, specs []fkRewriteSpec) bool {
@@ -700,6 +712,15 @@ func targetPKRewrittenByFK(targetPKColumn string, specs []fkRewriteSpec) bool {
 		}
 	}
 	return false
+}
+
+func tupleResolutionForIssue(rules []entity.TupleResolutionRule, issueID string) string {
+	for _, rule := range rules {
+		if rule.IssueID == issueID {
+			return rule.Resolution
+		}
+	}
+	return ""
 }
 
 func (e *Engine) transformRow(
@@ -715,11 +736,13 @@ func (e *Engine) transformRow(
 	for _, cm := range mapping.ColumnMappings {
 		val := row[cm.OriginColumn]
 
-		// Apply transform rules if there's a type mismatch
-		if cm.HasMismatch && len(cm.TransformRules) > 0 {
-			transformed, err := rule.ApplyRules(val, cm.TransformRules, cm.TargetType)
+		if strings.TrimSpace(cm.TransformExpression) != "" || len(cm.TransformRules) > 0 {
+			transformed, err := rule.ApplyTransforms(val, cm.TransformExpression, cm.TransformRules, cm.TargetType)
 			if err != nil {
 				return nil, false, fmt.Errorf("column %s: %w", cm.OriginColumn, err)
+			}
+			if rule.IsSkipRow(transformed) {
+				return nil, true, nil
 			}
 			val = transformed
 		}
@@ -735,6 +758,12 @@ func (e *Engine) transformRow(
 		}
 		newID, ok := e.tracker.Lookup(spec.referencedOriginTable, originFKValue)
 		if !ok {
+			switch tupleResolutionForIssue(mapping.TupleResolutions, spec.issueID) {
+			case entity.ValidationResolutionSkipRow:
+				return nil, true, nil
+			case entity.ValidationResolutionNullTuple:
+				setTupleValues(targetRow, spec.targetColumns, nil)
+			}
 			continue
 		}
 		if err := applyFKRewrite(targetRow, spec.targetColumns, newID); err != nil {

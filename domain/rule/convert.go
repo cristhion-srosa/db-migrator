@@ -10,7 +10,7 @@ import (
 // Maps common truthy/falsy strings to bool, including Brazilian Portuguese
 var boolMappings = map[string]bool{
 	"s": true, "n": false,
-	"y": true,
+	"y":   true,
 	"sim": true, "nao": false, "não": false,
 	"yes": true, "no": false,
 	"true": true, "false": false,
@@ -24,8 +24,8 @@ var dateFormats = []string{
 	"2006-01-02",
 	"2006-01-02 15:04:05",
 	"2006-01-02T15:04:05Z07:00", // RFC3339
-	"02/01/2006",                 // DD/MM/YYYY (BR)
-	"01/02/2006",                 // MM/DD/YYYY (US)
+	"02/01/2006",                // DD/MM/YYYY (BR)
+	"01/02/2006",                // MM/DD/YYYY (US)
 	"02/01/2006 15:04:05",
 	"01/02/2006 15:04:05",
 }
@@ -79,6 +79,12 @@ func convertBoolFromString(s string) (bool, error) {
 		return b, nil
 	}
 	return false, fmt.Errorf("cannot convert %q to bool", s)
+}
+
+func LookupBoolMapping(s string) (bool, bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	b, ok := boolMappings[s]
+	return b, ok
 }
 
 func convertToInt64(value interface{}) (int64, error) {

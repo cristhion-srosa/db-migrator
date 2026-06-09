@@ -47,10 +47,18 @@ func (s *MappingService) ValidateTableMappings(
 				errors = append(errors, fmt.Sprintf("target column '%s.%s' does not exist", m.TargetTable, cm.TargetColumn))
 			}
 
-			if cm.HasMismatch && len(cm.TransformRules) == 0 {
+			if cm.HasMismatch && len(cm.TransformRules) == 0 && strings.TrimSpace(cm.TransformExpression) == "" {
 				errors = append(errors, fmt.Sprintf(
 					"column %s.%s -> %s.%s has type mismatch but no transform rules",
 					m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn))
+			}
+
+			if strings.TrimSpace(cm.TransformExpression) != "" {
+				if err := rule.ValidateExpression(cm.TransformExpression); err != nil {
+					errors = append(errors, fmt.Sprintf(
+						"%s.%s -> %s.%s: invalid transform expression: %v",
+						m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn, err))
+				}
 			}
 
 			if len(cm.TransformRules) > 0 {
@@ -139,6 +147,7 @@ func (s *MappingService) AutoMapColumnsFromDraft(
 func (s *MappingService) SuggestTransformRules(originType, targetType string) []entity.TransformRule {
 	originCat := rule.NormalizeType(originType)
 	targetCat := rule.NormalizeType(targetType)
+	boundedLength, hasBoundedLength := targetStringLengthLimit(targetType)
 
 	rules := []entity.TransformRule{
 		{MatchType: "convert"},
@@ -147,25 +156,35 @@ func (s *MappingService) SuggestTransformRules(originType, targetType string) []
 	switch {
 	case originCat == "string" && targetCat == "bool":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "exact", OriginValue: "S", TargetValue: "true"},
-			entity.TransformRule{MatchType: "exact", OriginValue: "N", TargetValue: "false"},
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "false"},
+			entity.TransformRule{MatchType: "regex", OriginValue: `(?i)^(s|sim|yes|y|true|t|1)$`, TargetValue: "true"},
+			entity.TransformRule{MatchType: "regex", OriginValue: `(?i)^(n|nao|não|no|false|f|0)$`, TargetValue: "false"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
+		)
+	case strings.EqualFold(strings.TrimSpace(targetType), "uuid"):
+		rules = append(rules,
+			entity.TransformRule{MatchType: "regex", OriginValue: `(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`, TargetValue: rule.TransformTargetValueKeep},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
+		)
+	case hasBoundedLength:
+		rules = append(rules,
+			entity.TransformRule{MatchType: "regex", OriginValue: fmt.Sprintf(`(?s)^.{0,%d}$`, boundedLength), TargetValue: rule.TransformTargetValueKeep},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	case targetCat == "int":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "0"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	case targetCat == "float":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "0"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	case targetCat == "bool":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "false"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	default:
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: ""},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	}
 

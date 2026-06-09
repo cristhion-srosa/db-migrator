@@ -51,6 +51,16 @@ func TestValidateRules_DifferentMatchTypes(t *testing.T) {
 	assert.Empty(t, errors)
 }
 
+func TestValidateRules_InvalidRegex(t *testing.T) {
+	rules := []entity.TransformRule{
+		{MatchType: "regex", OriginValue: "(", TargetValue: "true"},
+	}
+
+	errors := ValidateRules(rules)
+	require.Len(t, errors, 1)
+	assert.Contains(t, errors[0], "invalid regex")
+}
+
 func TestApplyRules_ExactMatch(t *testing.T) {
 	rules := []entity.TransformRule{
 		{MatchType: "exact", OriginValue: "yes", TargetValue: "true"},
@@ -96,6 +106,16 @@ func TestApplyRules_ContainsMatch(t *testing.T) {
 	assert.Equal(t, "1", result)
 }
 
+func TestApplyRules_RegexMatch(t *testing.T) {
+	rules := []entity.TransformRule{
+		{MatchType: "regex", OriginValue: `(?i)^(s|sim|yes)$`, TargetValue: "true"},
+	}
+
+	result, err := ApplyRules("Sim", rules, "boolean")
+	require.NoError(t, err)
+	assert.Equal(t, true, result)
+}
+
 func TestApplyRules_DefaultFallback(t *testing.T) {
 	rules := []entity.TransformRule{
 		{MatchType: "exact", OriginValue: "yes", TargetValue: "true"},
@@ -105,6 +125,26 @@ func TestApplyRules_DefaultFallback(t *testing.T) {
 	result, err := ApplyRules("anything_else", rules, "")
 	require.NoError(t, err)
 	assert.Equal(t, "false", result)
+}
+
+func TestApplyRules_KeepOriginalValue(t *testing.T) {
+	rules := []entity.TransformRule{
+		{MatchType: "regex", OriginValue: `^[0-9a-f-]+$`, TargetValue: TransformTargetValueKeep},
+	}
+
+	result, err := ApplyRules("abc-123", rules, "uuid")
+	require.NoError(t, err)
+	assert.Equal(t, "abc-123", result)
+}
+
+func TestApplyRules_SkipRowTargetValue(t *testing.T) {
+	rules := []entity.TransformRule{
+		{MatchType: "default", OriginValue: "*", TargetValue: TransformTargetValueSkipRow},
+	}
+
+	result, err := ApplyRules("anything", rules, "text")
+	require.NoError(t, err)
+	assert.True(t, IsSkipRow(result))
 }
 
 func TestApplyRules_NoMatch(t *testing.T) {
