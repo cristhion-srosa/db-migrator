@@ -6,6 +6,7 @@ import (
 
 	"db-migrator/domain/entity"
 	"db-migrator/domain/rule"
+	"db-migrator/infrastructure/migration"
 )
 
 type MappingService struct{}
@@ -17,9 +18,10 @@ func NewMappingService() *MappingService {
 func (s *MappingService) ValidateTableMappings(
 	mappings []entity.TableMapping,
 	originSchema *entity.SchemaInfo,
-	targetSchema *entity.SchemaInfo,
+	draft entity.TargetSchemaDraft,
 ) []string {
 	var errors []string
+	targetSchema := NewSchemaService().DraftToSchemaInfo(draft)
 	originTables := tableSet(originSchema)
 	targetTables := tableSet(targetSchema)
 
@@ -45,10 +47,18 @@ func (s *MappingService) ValidateTableMappings(
 				errors = append(errors, fmt.Sprintf("target column '%s.%s' does not exist", m.TargetTable, cm.TargetColumn))
 			}
 
-			if cm.HasMismatch && len(cm.TransformRules) == 0 {
+			if cm.HasMismatch && len(cm.TransformRules) == 0 && strings.TrimSpace(cm.TransformExpression) == "" {
 				errors = append(errors, fmt.Sprintf(
 					"column %s.%s -> %s.%s has type mismatch but no transform rules",
 					m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn))
+			}
+
+			if strings.TrimSpace(cm.TransformExpression) != "" {
+				if err := rule.ValidateExpression(cm.TransformExpression); err != nil {
+					errors = append(errors, fmt.Sprintf(
+						"%s.%s -> %s.%s: invalid transform expression: %v",
+						m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn, err))
+				}
 			}
 
 			if len(cm.TransformRules) > 0 {
@@ -59,6 +69,12 @@ func (s *MappingService) ValidateTableMappings(
 						m.OriginTable, cm.OriginColumn, m.TargetTable, cm.TargetColumn, re))
 				}
 			}
+		}
+	}
+
+	if len(errors) == 0 {
+		if _, err := migration.BuildPlan(mappings, originSchema, draft); err != nil {
+			errors = append(errors, err.Error())
 		}
 	}
 
@@ -90,14 +106,35 @@ func (s *MappingService) AutoMapColumns(
 
 	for _, oc := range originTable.Columns {
 		if tc, ok := targetByName[toLower(oc.Name)]; ok {
-			cm := entity.ColumnMapping{
-				OriginColumn: oc.Name,
-				TargetColumn: tc.Name,
-				OriginType:   oc.DataType,
-				TargetType:   tc.DataType,
-				HasMismatch:  rule.DetectMismatch(oc.DataType, tc.DataType),
-			}
-			mappings = append(mappings, cm)
+			mappings = append(mappings, buildColumnMapping(oc, tc))
+		}
+	}
+
+	return mappings
+}
+
+func (s *MappingService) AutoMapColumnsFromDraft(
+	originTable entity.TableInfo,
+	targetTable entity.TargetTableDraft,
+) []entity.ColumnMapping {
+	var mappings []entity.ColumnMapping
+
+	targetByName := make(map[string]entity.TargetColumnDraft)
+	targetByOriginName := make(map[string]entity.TargetColumnDraft)
+	for _, c := range targetTable.Columns {
+		targetByName[toLower(c.Name)] = c
+		if c.OriginName != "" {
+			targetByOriginName[toLower(c.OriginName)] = c
+		}
+	}
+
+	for _, oc := range originTable.Columns {
+		if tc, ok := targetByName[toLower(oc.Name)]; ok {
+			mappings = append(mappings, buildDraftColumnMapping(oc, tc))
+			continue
+		}
+		if tc, ok := targetByOriginName[toLower(oc.Name)]; ok {
+			mappings = append(mappings, buildDraftColumnMapping(oc, tc))
 		}
 	}
 
@@ -110,6 +147,7 @@ func (s *MappingService) AutoMapColumns(
 func (s *MappingService) SuggestTransformRules(originType, targetType string) []entity.TransformRule {
 	originCat := rule.NormalizeType(originType)
 	targetCat := rule.NormalizeType(targetType)
+	boundedLength, hasBoundedLength := targetStringLengthLimit(targetType)
 
 	rules := []entity.TransformRule{
 		{MatchType: "convert"},
@@ -118,25 +156,35 @@ func (s *MappingService) SuggestTransformRules(originType, targetType string) []
 	switch {
 	case originCat == "string" && targetCat == "bool":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "exact", OriginValue: "S", TargetValue: "true"},
-			entity.TransformRule{MatchType: "exact", OriginValue: "N", TargetValue: "false"},
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "false"},
+			entity.TransformRule{MatchType: "regex", OriginValue: `(?i)^(s|sim|yes|y|true|t|1)$`, TargetValue: "true"},
+			entity.TransformRule{MatchType: "regex", OriginValue: `(?i)^(n|nao|não|no|false|f|0)$`, TargetValue: "false"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
+		)
+	case strings.EqualFold(strings.TrimSpace(targetType), "uuid"):
+		rules = append(rules,
+			entity.TransformRule{MatchType: "regex", OriginValue: `(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`, TargetValue: rule.TransformTargetValueKeep},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
+		)
+	case hasBoundedLength:
+		rules = append(rules,
+			entity.TransformRule{MatchType: "regex", OriginValue: fmt.Sprintf(`(?s)^.{0,%d}$`, boundedLength), TargetValue: rule.TransformTargetValueKeep},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	case targetCat == "int":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "0"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	case targetCat == "float":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "0"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	case targetCat == "bool":
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: "false"},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	default:
 		rules = append(rules,
-			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: ""},
+			entity.TransformRule{MatchType: "default", OriginValue: "*", TargetValue: rule.TransformTargetValueNull},
 		)
 	}
 
@@ -166,6 +214,44 @@ func (s *MappingService) AutoMapTables(
 				OriginTable:    ot.Name,
 				TargetTable:    tt.Name,
 				ColumnMappings: cols,
+			})
+		}
+	}
+
+	return mappings
+}
+
+func (s *MappingService) AutoMapTablesFromDraft(
+	origin *entity.SchemaInfo,
+	draft entity.TargetSchemaDraft,
+) []entity.TableMapping {
+	targetByNorm := make(map[string]entity.TargetTableDraft)
+	targetByOriginName := make(map[string]entity.TargetTableDraft)
+	for _, t := range draft.Tables {
+		targetByNorm[normalizeTableName(t.Name)] = t
+		if t.OriginName != "" {
+			targetByOriginName[toLower(t.OriginName)] = t
+		}
+	}
+
+	var mappings []entity.TableMapping
+	for _, ot := range origin.Tables {
+		normOrigin := normalizeTableName(ot.Name)
+		if tt, ok := targetByNorm[normOrigin]; ok {
+			mappings = append(mappings, entity.TableMapping{
+				ID:             fmt.Sprintf("%s->%s", ot.Name, tt.Name),
+				OriginTable:    ot.Name,
+				TargetTable:    tt.Name,
+				ColumnMappings: s.AutoMapColumnsFromDraft(ot, tt),
+			})
+			continue
+		}
+		if tt, ok := targetByOriginName[toLower(ot.Name)]; ok {
+			mappings = append(mappings, entity.TableMapping{
+				ID:             fmt.Sprintf("%s->%s", ot.Name, tt.Name),
+				OriginTable:    ot.Name,
+				TargetTable:    tt.Name,
+				ColumnMappings: s.AutoMapColumnsFromDraft(ot, tt),
 			})
 		}
 	}
@@ -219,4 +305,34 @@ func toLower(s string) string {
 		result[i] = c
 	}
 	return string(result)
+}
+
+func buildColumnMapping(origin, target entity.ColumnInfo) entity.ColumnMapping {
+	return entity.ColumnMapping{
+		OriginColumn: origin.Name,
+		TargetColumn: target.Name,
+		OriginType:   origin.DataType,
+		TargetType:   target.DataType,
+		HasMismatch:  detectColumnMismatch(origin, target),
+	}
+}
+
+func buildDraftColumnMapping(origin entity.ColumnInfo, target entity.TargetColumnDraft) entity.ColumnMapping {
+	return buildColumnMapping(origin, entity.ColumnInfo{
+		Name:            target.Name,
+		DataType:        target.DataType,
+		EnumType:        target.EnumType,
+		IsNullable:      target.IsNullable,
+		IsPrimaryKey:    target.IsPrimaryKey,
+		IsAutoIncrement: target.AutoIncrement,
+		DefaultValue:    target.DefaultValue,
+		OrdinalPos:      target.OrdinalPos,
+	})
+}
+
+func detectColumnMismatch(origin, target entity.ColumnInfo) bool {
+	if origin.EnumType != "" && target.EnumType != "" {
+		return false
+	}
+	return rule.DetectMismatch(origin.DataType, target.DataType)
 }

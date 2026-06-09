@@ -6,20 +6,32 @@ export function ApplyValidationResolutions(arg1, arg2) {
   return window['go']['main']['MigratorService']['ApplyValidationResolutions'](arg1, arg2);
 }
 
-export function AutoMapColumns(arg1, arg2) {
-  return window['go']['main']['MigratorService']['AutoMapColumns'](arg1, arg2);
+export function AutoCreateMissingSameNameTables(arg1, arg2) {
+  return window['go']['main']['MigratorService']['AutoCreateMissingSameNameTables'](arg1, arg2);
 }
 
-export function AutoMapTables() {
-  return window['go']['main']['MigratorService']['AutoMapTables']();
+export function AutoMapColumns(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['AutoMapColumns'](arg1, arg2, arg3);
 }
 
-export function BuildMigrationPlan(arg1) {
-  return window['go']['main']['MigratorService']['BuildMigrationPlan'](arg1);
+export function AutoMapTables(arg1) {
+  return window['go']['main']['MigratorService']['AutoMapTables'](arg1);
+}
+
+export function BuildMigrationPlan(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['BuildMigrationPlan'](arg1, arg2, arg3);
 }
 
 export function CancelMigration() {
   return window['go']['main']['MigratorService']['CancelMigration']();
+}
+
+export function CloneOriginColumnDraft(arg1, arg2) {
+  return window['go']['main']['MigratorService']['CloneOriginColumnDraft'](arg1, arg2);
+}
+
+export function CloneOriginTableDraft(arg1, arg2) {
+  return window['go']['main']['MigratorService']['CloneOriginTableDraft'](arg1, arg2);
 }
 
 export function ConnectOrigin(arg1) {
@@ -38,26 +50,58 @@ export function DisconnectAll() {
   return window['go']['main']['MigratorService']['DisconnectAll']();
 }
 
-export function ExecuteMigration(arg1, arg2) {
-  return window['go']['main']['MigratorService']['ExecuteMigration'](arg1, arg2);
+export function ExecuteMigration(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['ExecuteMigration'](arg1, arg2, arg3);
 }
 
 export function GetOriginSchema() {
   return window['go']['main']['MigratorService']['GetOriginSchema']();
 }
 
+export function GetTargetColumnTypeOptions() {
+  return window['go']['main']['MigratorService']['GetTargetColumnTypeOptions']();
+}
+
 export function GetTargetSchema() {
   return window['go']['main']['MigratorService']['GetTargetSchema']();
+}
+
+export function GetTargetSchemaDraft() {
+  return window['go']['main']['MigratorService']['GetTargetSchemaDraft']();
+}
+
+export function OpenPlanFileDialog() {
+  return window['go']['main']['MigratorService']['OpenPlanFileDialog']();
+}
+
+export function PreviewSchemaChanges(arg1) {
+  return window['go']['main']['MigratorService']['PreviewSchemaChanges'](arg1);
+}
+
+export function ReadTextFile(arg1) {
+  return window['go']['main']['MigratorService']['ReadTextFile'](arg1);
+}
+
+export function ReviewTriggers(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['ReviewTriggers'](arg1, arg2, arg3);
+}
+
+export function SavePlanFileDialog(arg1) {
+  return window['go']['main']['MigratorService']['SavePlanFileDialog'](arg1);
 }
 
 export function SuggestTransformRules(arg1, arg2) {
   return window['go']['main']['MigratorService']['SuggestTransformRules'](arg1, arg2);
 }
 
-export function ValidateData(arg1) {
-  return window['go']['main']['MigratorService']['ValidateData'](arg1);
+export function ValidateData(arg1, arg2, arg3) {
+  return window['go']['main']['MigratorService']['ValidateData'](arg1, arg2, arg3);
 }
 
-export function ValidateTableMappings(arg1) {
-  return window['go']['main']['MigratorService']['ValidateTableMappings'](arg1);
+export function ValidateTableMappings(arg1, arg2) {
+  return window['go']['main']['MigratorService']['ValidateTableMappings'](arg1, arg2);
+}
+
+export function WriteTextFile(arg1, arg2) {
+  return window['go']['main']['MigratorService']['WriteTextFile'](arg1, arg2);
 }

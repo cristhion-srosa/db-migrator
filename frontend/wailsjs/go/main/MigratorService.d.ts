@@ -4,13 +4,19 @@ import {entity} from '../models';
 
 export function ApplyValidationResolutions(arg1:Array<entity.TableMapping>,arg2:Array<entity.ValidationIssue>):Promise<Array<entity.TableMapping>>;
 
-export function AutoMapColumns(arg1:string,arg2:string):Promise<Array<entity.ColumnMapping>>;
+export function AutoCreateMissingSameNameTables(arg1:entity.TargetSchemaDraft,arg2:Array<entity.TableMapping>):Promise<entity.AutoCreateSameNameTablesResult>;
 
-export function AutoMapTables():Promise<Array<entity.TableMapping>>;
+export function AutoMapColumns(arg1:string,arg2:string,arg3:entity.TargetSchemaDraft):Promise<Array<entity.ColumnMapping>>;
 
-export function BuildMigrationPlan(arg1:Array<entity.TableMapping>):Promise<entity.MigrationPlan>;
+export function AutoMapTables(arg1:entity.TargetSchemaDraft):Promise<Array<entity.TableMapping>>;
+
+export function BuildMigrationPlan(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft,arg3:Array<entity.TriggerMigration>):Promise<entity.MigrationPlan>;
 
 export function CancelMigration():Promise<void>;
+
+export function CloneOriginColumnDraft(arg1:string,arg2:string):Promise<entity.TargetColumnDraft>;
+
+export function CloneOriginTableDraft(arg1:string,arg2:entity.TargetSchemaDraft):Promise<entity.CloneOriginTableDraftResult>;
 
 export function ConnectOrigin(arg1:entity.ConnectionConfig):Promise<void>;
 
@@ -20,14 +26,30 @@ export function DetectTypeMismatches(arg1:entity.TableMapping):Promise<Array<ent
 
 export function DisconnectAll():Promise<void>;
 
-export function ExecuteMigration(arg1:entity.MigrationPlan,arg2:entity.MigrationConfig):Promise<void>;
+export function ExecuteMigration(arg1:entity.MigrationPlan,arg2:entity.SchemaChangePlan,arg3:entity.MigrationConfig):Promise<void>;
 
 export function GetOriginSchema():Promise<entity.SchemaInfo>;
 
+export function GetTargetColumnTypeOptions():Promise<Array<entity.ColumnTypeOption>>;
+
 export function GetTargetSchema():Promise<entity.SchemaInfo>;
+
+export function GetTargetSchemaDraft():Promise<entity.TargetSchemaDraft>;
+
+export function OpenPlanFileDialog():Promise<string>;
+
+export function PreviewSchemaChanges(arg1:entity.TargetSchemaDraft):Promise<entity.SchemaChangePlan>;
+
+export function ReadTextFile(arg1:string):Promise<string>;
+
+export function ReviewTriggers(arg1:Array<entity.TriggerMigration>,arg2:Array<entity.TableMapping>,arg3:entity.TargetSchemaDraft):Promise<entity.TriggerReviewResult>;
+
+export function SavePlanFileDialog(arg1:string):Promise<string>;
 
 export function SuggestTransformRules(arg1:string,arg2:string):Promise<Array<entity.TransformRule>>;
 
-export function ValidateData(arg1:Array<entity.TableMapping>):Promise<entity.ValidationResult>;
+export function ValidateData(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft,arg3:entity.ValidationOptions):Promise<entity.ValidationResult>;
 
-export function ValidateTableMappings(arg1:Array<entity.TableMapping>):Promise<Array<string>>;
+export function ValidateTableMappings(arg1:Array<entity.TableMapping>,arg2:entity.TargetSchemaDraft):Promise<Array<string>>;
+
+export function WriteTextFile(arg1:string,arg2:string):Promise<void>;

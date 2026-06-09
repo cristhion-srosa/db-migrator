@@ -89,6 +89,18 @@ func (s *ConnectionService) DisconnectAll() {
 	s.targetSchema = nil
 }
 
+func (s *ConnectionService) RefreshTargetSchema(ctx context.Context) (*entity.SchemaInfo, error) {
+	if s.targetDB == nil {
+		return nil, fmt.Errorf("target database not connected")
+	}
+	schema, err := s.targetDB.IntrospectSchema(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.targetSchema = schema
+	return schema, nil
+}
+
 func (s *ConnectionService) OriginDB() port.DatabasePort            { return s.originDB }
 func (s *ConnectionService) TargetDB() port.DatabasePort            { return s.targetDB }
 func (s *ConnectionService) CachedOriginSchema() *entity.SchemaInfo { return s.originSchema }
