@@ -552,6 +552,33 @@ small { color: var(--muted); }
   color: var(--text);
   font-size: 28px;
 }
+.settings-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+.settings-tabs button {
+  padding: 11px 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.settings-tabs button.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 800;
+}
+.settings-tab-panel {
+  display: grid;
+  gap: 22px;
+}
+.setting-description {
+  margin: -2px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
 .style-grid {
   display: grid;
   gap: 10px;
@@ -573,6 +600,23 @@ small { color: var(--muted); }
 }
 .setting-check input {
   width: auto;
+}
+.setting-card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.setting-card strong,
+.setting-card small {
+  display: block;
+}
+.setting-card small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-transform: none;
 }
 .settings-grid {
   display: grid;
